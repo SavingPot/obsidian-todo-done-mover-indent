@@ -153,7 +153,7 @@ export function doneInsertIndex(lines: string[], section: DoneSection): number {
 		idx = i;
 		// Prefer the last actual list item (numbered, bullet or checkbox),
 		// so trailing notes/callouts do not decide the insertion point.
-		if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) lastListItem = i;
+		if (/^\s*(?:[-*+]|\d+[.)])(?:\s+|$)/.test(line)) lastListItem = i;
 	}
 	return lastListItem !== -1 ? lastListItem : idx;
 }
@@ -206,4 +206,31 @@ export function hasNewlyCheckedTask(previous: string, current: string): boolean 
 		if (key !== null && unchecked.has(key)) return true;
 	}
 	return false;
+}
+
+export interface EmptyListItem {
+	kind: "numbered" | "bullet" | "checkbox";
+	/** Number of a numbered item (1-based). */
+	number?: number;
+	/** Delimiter of a numbered item: "." or ")". */
+	delimiter?: string;
+	/** Bullet character of a bullet/checkbox item. */
+	marker?: string;
+}
+
+/**
+ * Returns details when a line is a list item with no content, e.g. "2. ",
+ * "- " or "- [ ] ". Such an item is a placeholder and can be filled directly
+ * instead of appending a new line.
+ */
+export function parseEmptyListItem(line: string): EmptyListItem | null {
+	const checkbox = line.match(/^(\s*)([-*+])\s+\[[ xX]\]\s*$/);
+	if (checkbox) return { kind: "checkbox", marker: checkbox[2] };
+	const numbered = line.match(/^(\s*)(\d+)([.)])\s*$/);
+	if (numbered) {
+		return { kind: "numbered", number: parseInt(numbered[2], 10), delimiter: numbered[3] };
+	}
+	const bullet = line.match(/^(\s*)([-*+])\s*$/);
+	if (bullet) return { kind: "bullet", marker: bullet[2] };
+	return null;
 }

@@ -180,7 +180,7 @@ function doneInsertIndex(lines, section) {
     const line = lines[i];
     if (line.trim() === "") continue;
     idx = i;
-    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) lastListItem = i;
+    if (/^\s*(?:[-*+]|\d+[.)])(?:\s+|$)/.test(line)) lastListItem = i;
   }
   return lastListItem !== -1 ? lastListItem : idx;
 }
@@ -221,6 +221,17 @@ function hasNewlyCheckedTask(previous, current) {
   }
   return false;
 }
+function parseEmptyListItem(line) {
+  const checkbox = line.match(/^(\s*)([-*+])\s+\[[ xX]\]\s*$/);
+  if (checkbox) return { kind: "checkbox", marker: checkbox[2] };
+  const numbered = line.match(/^(\s*)(\d+)([.)])\s*$/);
+  if (numbered) {
+    return { kind: "numbered", number: parseInt(numbered[2], 10), delimiter: numbered[3] };
+  }
+  const bullet = line.match(/^(\s*)([-*+])\s*$/);
+  if (bullet) return { kind: "bullet", marker: bullet[2] };
+  return null;
+}
 
 // src/mover.ts
 var DATE_RE = /✅\s*\d{4}-\d{2}-\d{2}/;
@@ -253,9 +264,9 @@ function inDoneSection(block, section) {
 }
 function resolveListStyle(mode, lastLine) {
   var _a;
-  const numbered = lastLine.match(/^\s*(\d+)([.)])\s+/);
-  const checkbox = lastLine.match(/^\s*[-*+]\s+\[[ xX]\]\s+/);
-  const bullet = lastLine.match(/^\s*([-*+])\s+/);
+  const numbered = lastLine.match(/^\s*(\d+)([.)])(?:\s+|$)/);
+  const checkbox = lastLine.match(/^\s*[-*+]\s+\[[ xX]\](?:\s+|$)/);
+  const bullet = lastLine.match(/^\s*([-*+])(?:\s+|$)/);
   switch (mode) {
     case "numbered":
       return {
@@ -332,8 +343,7 @@ function performMove(text, blocksToMove, opts) {
   const section = findDoneSection(lines, opts.doneHeading);
   const result = [];
   const edits = [];
-  const buildMoved = (targetIndent, anchorLine) => {
-    const style = resolveListStyle(opts.listStyle, anchorLine);
+  const buildMoved = (targetIndent, style) => {
     let next = style.kind === "numbered" ? style.start : 0;
     const out = [];
     for (const blockLines of prepared) {
@@ -344,11 +354,17 @@ function performMove(text, blocksToMove, opts) {
   };
   if (section) {
     const insertAfter = doneInsertIndex(lines, section);
-    const targetIndent = (_b = (_a = lines[insertAfter].match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
-    const movedLines = buildMoved(targetIndent, lines[insertAfter]);
+    const anchorLine = lines[insertAfter];
+    const targetIndent = (_b = (_a = anchorLine.match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
+    const emptyItem = parseEmptyListItem(anchorLine);
+    const style = resolveListStyle(opts.listStyle, anchorLine);
+    if ((emptyItem == null ? void 0 : emptyItem.kind) === "numbered" && style.kind === "numbered" && emptyItem.number !== void 0) {
+      style.start = emptyItem.number;
+    }
+    const movedLines = buildMoved(targetIndent, style);
     for (let i = 0; i < lines.length; i++) {
       if (!movedSet.has(i)) result.push(lines[i]);
-      if (i === insertAfter) result.push(...movedLines);
+      if (i === insertAfter && !emptyItem) result.push(...movedLines);
     }
     const lineStarts = [0];
     for (let i = 0; i < lines.length; i++) {
@@ -358,8 +374,12 @@ function performMove(text, blocksToMove, opts) {
     for (const b of blocks) {
       edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
     }
-    const insertPos = clamp(lineStarts[insertAfter] + lines[insertAfter].length);
-    edits.push({ start: insertPos, end: insertPos, text: eol + movedLines.join(eol) });
+    const lineEnd = clamp(lineStarts[insertAfter] + anchorLine.length);
+    if (emptyItem) {
+      edits.push({ start: lineStarts[insertAfter], end: lineEnd, text: movedLines.join(eol) });
+    } else {
+      edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });
+    }
     edits.sort((a, b) => a.start - b.start);
   } else {
     for (let i = 0; i < lines.length; i++) {
@@ -370,7 +390,7 @@ function performMove(text, blocksToMove, opts) {
     }
     result.push("### " + opts.doneHeading.trim());
     result.push("");
-    result.push(...buildMoved("", ""));
+    result.push(...buildMoved("", resolveListStyle(opts.listStyle, "")));
   }
   return {
     text: section ? applyEdits(text, edits) : result.join(eol),

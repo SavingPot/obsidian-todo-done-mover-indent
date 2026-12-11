@@ -7,6 +7,7 @@ import {
 	doneInsertIndex,
 	findDoneSection,
 	isBlockFullyDone,
+	parseEmptyListItem,
 	parseLines,
 	splitLines,
 	topLevelBlocks,
@@ -66,9 +67,9 @@ type ResolvedStyle =
  * checkbox lists keep a checked checkbox.
  */
 export function resolveListStyle(mode: ListStyle, lastLine: string): ResolvedStyle {
-	const numbered = lastLine.match(/^\s*(\d+)([.)])\s+/);
-	const checkbox = lastLine.match(/^\s*[-*+]\s+\[[ xX]\]\s+/);
-	const bullet = lastLine.match(/^\s*([-*+])\s+/);
+	const numbered = lastLine.match(/^\s*(\d+)([.)])(?:\s+|$)/);
+	const checkbox = lastLine.match(/^\s*[-*+]\s+\[[ xX]\](?:\s+|$)/);
+	const bullet = lastLine.match(/^\s*([-*+])(?:\s+|$)/);
 
 	switch (mode) {
 		case "numbered":
@@ -161,8 +162,7 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 	const result: string[] = [];
 	const edits: TextEdit[] = [];
 
-	const buildMoved = (targetIndent: string, anchorLine: string): string[] => {
-		const style = resolveListStyle(opts.listStyle, anchorLine);
+	const buildMoved = (targetIndent: string, style: ResolvedStyle): string[] => {
 		let next = style.kind === "numbered" ? style.start : 0;
 		const out: string[] = [];
 		for (const blockLines of prepared) {
@@ -174,11 +174,23 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 
 	if (section) {
 		const insertAfter = doneInsertIndex(lines, section);
-		const targetIndent = lines[insertAfter].match(/^\s*/)?.[0] ?? "";
-		const movedLines = buildMoved(targetIndent, lines[insertAfter]);
+		const anchorLine = lines[insertAfter];
+		const targetIndent = anchorLine.match(/^\s*/)?.[0] ?? "";
+		const emptyItem = parseEmptyListItem(anchorLine);
+		const style = resolveListStyle(opts.listStyle, anchorLine);
+		// An empty placeholder item (e.g. "2. ") is filled in place instead of
+		// pushing the list one line further.
+		if (
+			emptyItem?.kind === "numbered" &&
+			style.kind === "numbered" &&
+			emptyItem.number !== undefined
+		) {
+			style.start = emptyItem.number;
+		}
+		const movedLines = buildMoved(targetIndent, style);
 		for (let i = 0; i < lines.length; i++) {
 			if (!movedSet.has(i)) result.push(lines[i]);
-			if (i === insertAfter) result.push(...movedLines);
+			if (i === insertAfter && !emptyItem) result.push(...movedLines);
 		}
 
 		// Minimal edits (original coordinates) so hosting editors do not have
@@ -192,8 +204,12 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		for (const b of blocks) {
 			edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
 		}
-		const insertPos = clamp(lineStarts[insertAfter] + lines[insertAfter].length);
-		edits.push({ start: insertPos, end: insertPos, text: eol + movedLines.join(eol) });
+		const lineEnd = clamp(lineStarts[insertAfter] + anchorLine.length);
+		if (emptyItem) {
+			edits.push({ start: lineStarts[insertAfter], end: lineEnd, text: movedLines.join(eol) });
+		} else {
+			edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });
+		}
 		edits.sort((a, b) => a.start - b.start);
 	} else {
 		for (let i = 0; i < lines.length; i++) {
@@ -204,7 +220,7 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		}
 		result.push("### " + opts.doneHeading.trim());
 		result.push("");
-		result.push(...buildMoved("", ""));
+		result.push(...buildMoved("", resolveListStyle(opts.listStyle, "")));
 	}
 
 	return {
