@@ -2,7 +2,7 @@ import { Editor, MarkdownView, Notice, Plugin, moment } from "obsidian";
 import { DEFAULT_SETTINGS, DoneMoverSettings, MoveOptions, MoveResult } from "./src/types";
 import { DoneMoverSettingTab } from "./src/settings";
 import { moveCompletedTasks, moveSelectedTasks } from "./src/mover";
-import { isPathExcluded } from "./src/exclusions";
+import { isPathAllowed } from "./src/exclusions";
 import { Lang, Strings, getStrings } from "./src/i18n";
 
 /** Delay before the auto mode reacts, so it does not interrupt typing. */
@@ -14,6 +14,7 @@ const AUTO_MOVE_DEBOUNCE_MS = 400;
  */
 function detectLang(): Lang {
 	const locale = (moment.locale() || "en").toLowerCase();
+	if (locale.startsWith("zh")) return "zh";
 	return locale.startsWith("de") ? "de" : "en";
 }
 
@@ -77,7 +78,15 @@ export default class DoneMoverPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const loaded = ((await this.loadData()) ?? {}) as Record<string, unknown>;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
+		if (!Array.isArray(this.settings.paths)) this.settings.paths = [];
+		// Migration from the pre-1.0.7 "excludedPaths" field.
+		if (Array.isArray(loaded.excludedPaths) && !Array.isArray(loaded.paths)) {
+			this.settings.paths = loaded.excludedPaths as string[];
+			this.settings.pathMode = "blacklist";
+		}
+		delete (this.settings as unknown as Record<string, unknown>).excludedPaths;
 	}
 
 	async saveSettings() {
@@ -124,7 +133,7 @@ export default class DoneMoverPlugin extends Plugin {
 			this.autoTimer = null;
 			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 			if (!view) return;
-			if (isPathExcluded(view.file?.path ?? "", this.settings.excludedPaths)) return;
+			if (!isPathAllowed(view.file?.path ?? "", this.settings.paths, this.settings.pathMode)) return;
 			const editor = view.editor;
 			const result = moveCompletedTasks(editor.getValue(), this.moveOptions());
 			if (result.movedCount > 0) {

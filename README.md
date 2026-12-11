@@ -6,6 +6,8 @@ A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidi
 2. The moved task **adapts to the list format** already used in `DoneList` (numbered lists keep numbering, `-`/`*`/`+` stay as they are), or you can force a format in the settings.
 
 > 一个 Obsidian 插件：勾选完成后，把任务自动移动到 `DoneList`，和最新那条 DoneItem **同级缩进吸附**，并**自动匹配列表格式**（编号会接着往下数）。
+>
+> 界面支持 **中文 / English / Deutsch**，跟随 Obsidian 语言自动切换。
 
 ## 和原版的区别
 
@@ -23,6 +25,8 @@ A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidi
 - 任务格式**自动适配**：最后一条是 `6. ...` 就写成 `7. ...`，是 `- ...` 就写 `- ...`，是 `* ...` 就写 `* ...`
 - 也可以在设置里手动指定：编号 / `-` / `*` / `+` / 保留 checkbox
 - 完成日期**默认不追加**，需要时在设置里打开
+- 路径过滤支持**黑名单 / 白名单**两种模式，默认黑名单
+- 界面支持中文
 
 ## 效果
 
@@ -92,7 +96,14 @@ SavingPot/obsidian-todo-done-mover-indent
 | Done heading | 目标标题文本，不含 `##` | `DoneList` |
 | Append completion date | 移动到任务末尾追加 `✅ YYYY-MM-DD` | 关 |
 | Task format | 移动后的写法：`Auto` / `Numbered` / `Dash` / `Star` / `Plus` / `Keep checkbox` | `Auto` |
-| Excluded folders/files | 这些路径下不自动移动（手动命令仍可用） | 空 |
+| Path filter mode | `Blacklist`（跳过列表路径）或 `Whitelist`（只在列表路径生效） | `Blacklist` |
+| Folders/files | 每行一个 vault 路径，供上面的黑/白名单使用 | 空 |
+
+`Path filter mode` 说明：
+
+- **Blacklist**：列出的路径（含子目录）不自动移动，其余照常
+- **Whitelist**：只在这些路径（含子目录）里自动移动；列表为空时不会自动移动
+- 只影响**自动模式**；手动命令（命令面板 / 右键菜单）始终可用
 
 `Task format` 说明：
 

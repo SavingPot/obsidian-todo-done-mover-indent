@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type DoneMoverPlugin from "../main";
-import type { ListStyle } from "./types";
+import type { ListStyle, PathMode } from "./types";
 
 export class DoneMoverSettingTab extends PluginSettingTab {
 	plugin: DoneMoverPlugin;
@@ -69,20 +69,39 @@ export class DoneMoverSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName(s.settingExcludedName)
-			.setDesc(s.settingExcludedDesc)
+			.setName(s.settingPathModeName)
+			.setDesc(s.settingPathModeDesc)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("blacklist", s.pathModeBlacklist)
+					.addOption("whitelist", s.pathModeWhitelist)
+					.setValue(this.plugin.settings.pathMode)
+					.onChange(async (value) => {
+						this.plugin.settings.pathMode = value as PathMode;
+						await this.plugin.saveSettings();
+						this.display();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(s.settingPathsName)
+			.setDesc(s.settingPathsDesc)
 			.addTextArea((text) => {
 				text
-					.setPlaceholder("Templates\nArchiv/2025\nDaily/Scratch.md")
-					.setValue(this.plugin.settings.excludedPaths.join("\n"))
+					.setPlaceholder(
+						this.plugin.settings.pathMode === "whitelist"
+							? "01日记\nInbox"
+							: "Templates\nArchiv/2025\nDaily/Scratch.md"
+					)
+					.setValue(this.plugin.settings.paths.join("\n"))
 					.onChange(async (value) => {
-						this.plugin.settings.excludedPaths = value
+						this.plugin.settings.paths = value
 							.split("\n")
 							.map((line) => line.trim())
 							.filter((line) => line.length > 0);
 						await this.plugin.saveSettings();
 					});
-				text.inputEl.rows = 4;
+				text.inputEl.rows = 6;
 			});
 	}
 }

@@ -6,6 +6,9 @@
  */
 export type ListStyle = "auto" | "numbered" | "dash" | "star" | "plus" | "checkbox";
 
+/** How the path list is interpreted. */
+export type PathMode = "blacklist" | "whitelist";
+
 export interface DoneMoverSettings {
 	/** When on, fully completed tasks are moved automatically shortly after being checked. */
 	autoMode: boolean;
@@ -15,8 +18,10 @@ export interface DoneMoverSettings {
 	appendCompletionDate: boolean;
 	/** Marker style used for moved tasks. "auto" matches the last list item. */
 	listStyle: ListStyle;
-	/** Vault paths (folders or files) in which auto mode stays inactive. */
-	excludedPaths: string[];
+	/** Whether the path list below is a blacklist or a whitelist. */
+	pathMode: PathMode;
+	/** Vault paths (folders or files) used by the blacklist/whitelist. */
+	paths: string[];
 }
 
 export const DEFAULT_SETTINGS: DoneMoverSettings = {
@@ -24,7 +29,8 @@ export const DEFAULT_SETTINGS: DoneMoverSettings = {
 	doneHeading: "DoneList",
 	appendCompletionDate: false,
 	listStyle: "auto",
-	excludedPaths: [],
+	pathMode: "blacklist",
+	paths: [],
 };
 
 /** Options consumed by the pure mover functions. */

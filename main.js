@@ -30,7 +30,8 @@ var DEFAULT_SETTINGS = {
   doneHeading: "DoneList",
   appendCompletionDate: false,
   listStyle: "auto",
-  excludedPaths: []
+  pathMode: "blacklist",
+  paths: []
 };
 
 // src/settings.ts
@@ -68,12 +69,21 @@ var DoneMoverSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian.Setting(containerEl).setName(s.settingExcludedName).setDesc(s.settingExcludedDesc).addTextArea((text) => {
-      text.setPlaceholder("Templates\nArchiv/2025\nDaily/Scratch.md").setValue(this.plugin.settings.excludedPaths.join("\n")).onChange(async (value) => {
-        this.plugin.settings.excludedPaths = value.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+    new import_obsidian.Setting(containerEl).setName(s.settingPathModeName).setDesc(s.settingPathModeDesc).addDropdown(
+      (dropdown) => dropdown.addOption("blacklist", s.pathModeBlacklist).addOption("whitelist", s.pathModeWhitelist).setValue(this.plugin.settings.pathMode).onChange(async (value) => {
+        this.plugin.settings.pathMode = value;
+        await this.plugin.saveSettings();
+        this.display();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName(s.settingPathsName).setDesc(s.settingPathsDesc).addTextArea((text) => {
+      text.setPlaceholder(
+        this.plugin.settings.pathMode === "whitelist" ? "01日记\nInbox" : "Templates\nArchiv/2025\nDaily/Scratch.md"
+      ).setValue(this.plugin.settings.paths.join("\n")).onChange(async (value) => {
+        this.plugin.settings.paths = value.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
         await this.plugin.saveSettings();
       });
-      text.inputEl.rows = 4;
+      text.inputEl.rows = 6;
     });
   }
 };
@@ -183,7 +193,7 @@ function appendDateToBlock(blockLines, today) {
     if (!m) return line;
     const checked = m[2] === "x" || m[2] === "X";
     if (!checked || DATE_RE.test(line)) return line;
-    return line.replace(/\s*$/, "") + " \u2705 " + today;
+    return line.replace(/\s*$/, "") + " ✅ " + today;
   });
 }
 function dedent(blockLines) {
@@ -331,14 +341,18 @@ function moveSelectedTasks(text, opts) {
 function normalizePath(path) {
   return path.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase();
 }
-function isPathExcluded(filePath, excludedPaths) {
+function matchesPath(filePath, paths) {
   const file = normalizePath(filePath);
   if (file.length === 0) return false;
-  return excludedPaths.some((entry) => {
-    const excluded = normalizePath(entry);
-    if (excluded.length === 0) return false;
-    return file === excluded || file.startsWith(excluded + "/");
+  return paths.some((entry) => {
+    const path = normalizePath(entry);
+    if (path.length === 0) return false;
+    return file === path || file.startsWith(path + "/");
   });
+}
+function isPathAllowed(filePath, paths, mode) {
+  const matched = matchesPath(filePath, paths);
+  return mode === "whitelist" ? matched : !matched;
 }
 
 // src/i18n.ts
@@ -354,7 +368,7 @@ var en = {
   settingHeadingName: "Done heading",
   settingHeadingDesc: "Name of the target heading that completed tasks are moved under.",
   settingDateName: "Append completion date",
-  settingDateDesc: 'Appends "\u2705 YYYY-MM-DD" to every moved, checked line.',
+  settingDateDesc: 'Appends "✅ YYYY-MM-DD" to every moved, checked line.',
   settingStyleName: "Task format",
   settingStyleDesc: "How moved tasks are written. Auto copies the last list item's marker and continues numbered lists.",
   styleAuto: "Auto (match last item)",
@@ -363,34 +377,70 @@ var en = {
   styleStar: "Star (*)",
   stylePlus: "Plus (+)",
   styleCheckbox: "Keep checkbox (- [x])",
-  settingExcludedName: "Excluded folders/files",
-  settingExcludedDesc: "One vault path per line. Auto mode stays inactive in these folders (including subfolders) and files. Manual commands still work."
+  settingPathModeName: "Path filter mode",
+  settingPathModeDesc: "Blacklist: auto mode skips the listed paths. Whitelist: auto mode only runs in the listed paths.",
+  pathModeBlacklist: "Blacklist (skip these)",
+  pathModeWhitelist: "Whitelist (only these)",
+  settingPathsName: "Folders/files",
+  settingPathsDesc: "One vault path per line. Blacklist mode skips these paths (including subfolders); whitelist mode only moves tasks inside them (an empty whitelist moves nothing). Manual commands still work."
+};
+var zh = {
+  cmdMoveCompleted: "把已完成任务移动到 Done",
+  cmdMoveSelection: "把选中内容移动到 Done",
+  noticeMoved: (count, heading) => `已移动 ${count} 个任务到「${heading}」。`,
+  noticeAutoMoved: (count) => `已自动移动 ${count} 个已完成任务。`,
+  noticeNoCompleted: "没有找到全部完成的任务。",
+  noticeNoSelection: "选中内容里没有任务。",
+  settingAutoModeName: "自动模式",
+  settingAutoModeDesc: "任务及其全部子任务都勾选后，自动移动到 Done 区。",
+  settingHeadingName: "Done 区标题",
+  settingHeadingDesc: "已完成任务要移动到的目标标题名称（不含 #）。",
+  settingDateName: "附加完成日期",
+  settingDateDesc: "在被移动的任务行末尾追加「✅ YYYY-MM-DD」。",
+  settingStyleName: "任务格式",
+  settingStyleDesc: "移动后任务的写法。自动 = 跟随最后一条列表项的标记，编号列表会接着往下数。",
+  styleAuto: "自动（跟随最后一条）",
+  styleNumbered: "编号（1.）",
+  styleDash: "短横线（-）",
+  styleStar: "星号（*）",
+  stylePlus: "加号（+）",
+  styleCheckbox: "保留勾选框（- [x]）",
+  settingPathModeName: "路径过滤模式",
+  settingPathModeDesc: "黑名单：自动模式跳过列表中的路径。白名单：自动模式只在列表中的路径生效。",
+  pathModeBlacklist: "黑名单（跳过这些）",
+  pathModeWhitelist: "白名单（只处理这些）",
+  settingPathsName: "目录 / 文件",
+  settingPathsDesc: "每行一个 vault 路径。黑名单模式下这些路径（含子目录）不自动移动；白名单模式下只在这些路径里自动移动（白名单为空时不会自动移动）。手动命令仍然可用。"
 };
 var de = {
   cmdMoveCompleted: "Erledigte Aufgaben nach Done verschieben",
   cmdMoveSelection: "Auswahl nach Done verschieben",
-  noticeMoved: (count, heading) => `${count} Aufgabe(n) nach \u201E${heading}" verschoben.`,
+  noticeMoved: (count, heading) => `${count} Aufgabe(n) nach „${heading}" verschoben.`,
   noticeAutoMoved: (count) => `${count} erledigte Aufgabe(n) automatisch verschoben.`,
-  noticeNoCompleted: "Keine vollst\xE4ndig erledigten Aufgaben gefunden.",
+  noticeNoCompleted: "Keine vollständig erledigten Aufgaben gefunden.",
   noticeNoSelection: "Keine Aufgaben in der Auswahl gefunden.",
   settingAutoModeName: "Auto-Modus",
-  settingAutoModeDesc: "Vollst\xE4ndig erledigte Aufgaben automatisch verschieben, sobald sie abgehakt werden (nur wenn auch alle Unteraufgaben abgehakt sind).",
-  settingHeadingName: "Done-\xDCberschrift",
-  settingHeadingDesc: "Name der Ziel-\xDCberschrift, unter die erledigte Aufgaben verschoben werden.",
-  settingDateName: "Erledigt-Datum anh\xE4ngen",
-  settingDateDesc: 'H\xE4ngt "\u2705 JJJJ-MM-TT" an jede verschobene, abgehakte Zeile an.',
+  settingAutoModeDesc: "Vollständig erledigte Aufgaben automatisch verschieben, sobald sie abgehakt werden (nur wenn auch alle Unteraufgaben abgehakt sind).",
+  settingHeadingName: "Done-Überschrift",
+  settingHeadingDesc: "Name der Ziel-Überschrift, unter die erledigte Aufgaben verschoben werden.",
+  settingDateName: "Erledigt-Datum anhängen",
+  settingDateDesc: 'Hängt "✅ JJJJ-MM-TT" an jede verschobene, abgehakte Zeile an.',
   settingStyleName: "Aufgabenformat",
-  settingStyleDesc: "Wie verschobene Aufgaben geschrieben werden. Automatisch \xFCbernimmt das letzte Listensymbol und z\xE4hlt nummerierte Listen weiter.",
+  settingStyleDesc: "Wie verschobene Aufgaben geschrieben werden. Automatisch übernimmt das letzte Listensymbol und zählt nummerierte Listen weiter.",
   styleAuto: "Automatisch (letzter Eintrag)",
   styleNumbered: "Nummeriert (1.)",
   styleDash: "Strich (-)",
   styleStar: "Stern (*)",
   stylePlus: "Plus (+)",
   styleCheckbox: "Checkbox behalten (- [x])",
-  settingExcludedName: "Ausgeschlossene Ordner/Dateien",
-  settingExcludedDesc: "Ein Vault-Pfad pro Zeile. Der Auto-Modus bleibt in diesen Ordnern (inklusive Unterordnern) und Dateien inaktiv. Manuelle Befehle funktionieren weiterhin."
+  settingPathModeName: "Pfadfilter-Modus",
+  settingPathModeDesc: "Blacklist: Der Auto-Modus überspringt die gelisteten Pfade. Whitelist: Der Auto-Modus läuft nur in den gelisteten Pfaden.",
+  pathModeBlacklist: "Blacklist (diese überspringen)",
+  pathModeWhitelist: "Whitelist (nur diese)",
+  settingPathsName: "Ordner/Dateien",
+  settingPathsDesc: "Ein Vault-Pfad pro Zeile. Blacklist überspringt diese Pfade (inklusive Unterordner); Whitelist verschiebt nur innerhalb dieser Pfade (eine leere Whitelist verschiebt nichts). Manuelle Befehle funktionieren weiterhin."
 };
-var LANGUAGES = { en, de };
+var LANGUAGES = { en, zh, de };
 function getStrings(lang) {
   return LANGUAGES[lang];
 }
@@ -399,6 +449,7 @@ function getStrings(lang) {
 var AUTO_MOVE_DEBOUNCE_MS = 400;
 function detectLang() {
   const locale = (import_obsidian2.moment.locale() || "en").toLowerCase();
+  if (locale.startsWith("zh")) return "zh";
   return locale.startsWith("de") ? "de" : "en";
 }
 function formatToday() {
@@ -448,7 +499,15 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     if (this.autoTimer !== null) window.clearTimeout(this.autoTimer);
   }
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    var _a;
+    const loaded = (_a = await this.loadData()) != null ? _a : {};
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
+    if (!Array.isArray(this.settings.paths)) this.settings.paths = [];
+    if (Array.isArray(loaded.excludedPaths) && !Array.isArray(loaded.paths)) {
+      this.settings.paths = loaded.excludedPaths;
+      this.settings.pathMode = "blacklist";
+    }
+    delete this.settings.excludedPaths;
   }
   async saveSettings() {
     await this.saveData(this.settings);
@@ -487,7 +546,7 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
       this.autoTimer = null;
       const view = this.app.workspace.getActiveViewOfType(import_obsidian2.MarkdownView);
       if (!view) return;
-      if (isPathExcluded((_b = (_a = view.file) == null ? void 0 : _a.path) != null ? _b : "", this.settings.excludedPaths)) return;
+      if (!isPathAllowed((_b = (_a = view.file) == null ? void 0 : _a.path) != null ? _b : "", this.settings.paths, this.settings.pathMode)) return;
       const editor = view.editor;
       const result = moveCompletedTasks(editor.getValue(), this.moveOptions());
       if (result.movedCount > 0) {

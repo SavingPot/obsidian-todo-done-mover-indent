@@ -1,7 +1,7 @@
-// UI string localization. English is the default; German is used when
-// Obsidian's interface language is German.
+// UI string localization. English is the default; Chinese and German are
+// used when Obsidian's interface language is Chinese or German.
 
-export type Lang = "en" | "de";
+export type Lang = "en" | "zh" | "de";
 
 export interface Strings {
 	cmdMoveCompleted: string;
@@ -24,8 +24,12 @@ export interface Strings {
 	styleStar: string;
 	stylePlus: string;
 	styleCheckbox: string;
-	settingExcludedName: string;
-	settingExcludedDesc: string;
+	settingPathModeName: string;
+	settingPathModeDesc: string;
+	pathModeBlacklist: string;
+	pathModeWhitelist: string;
+	settingPathsName: string;
+	settingPathsDesc: string;
 }
 
 const en: Strings = {
@@ -54,10 +58,51 @@ const en: Strings = {
 	styleStar: "Star (*)",
 	stylePlus: "Plus (+)",
 	styleCheckbox: "Keep checkbox (- [x])",
-	settingExcludedName: "Excluded folders/files",
-	settingExcludedDesc:
-		"One vault path per line. Auto mode stays inactive in these folders " +
-		"(including subfolders) and files. Manual commands still work.",
+	settingPathModeName: "Path filter mode",
+	settingPathModeDesc:
+		"Blacklist: auto mode skips the listed paths. " +
+		"Whitelist: auto mode only runs in the listed paths.",
+	pathModeBlacklist: "Blacklist (skip these)",
+	pathModeWhitelist: "Whitelist (only these)",
+	settingPathsName: "Folders/files",
+	settingPathsDesc:
+		"One vault path per line. Blacklist mode skips these paths (including " +
+		"subfolders); whitelist mode only moves tasks inside them (an empty " +
+		"whitelist moves nothing). Manual commands still work.",
+};
+
+const zh: Strings = {
+	cmdMoveCompleted: "把已完成任务移动到 Done",
+	cmdMoveSelection: "把选中内容移动到 Done",
+	noticeMoved: (count, heading) => `已移动 ${count} 个任务到「${heading}」。`,
+	noticeAutoMoved: (count) => `已自动移动 ${count} 个已完成任务。`,
+	noticeNoCompleted: "没有找到全部完成的任务。",
+	noticeNoSelection: "选中内容里没有任务。",
+	settingAutoModeName: "自动模式",
+	settingAutoModeDesc: "任务及其全部子任务都勾选后，自动移动到 Done 区。",
+	settingHeadingName: "Done 区标题",
+	settingHeadingDesc: "已完成任务要移动到的目标标题名称（不含 #）。",
+	settingDateName: "附加完成日期",
+	settingDateDesc: "在被移动的任务行末尾追加「✅ YYYY-MM-DD」。",
+	settingStyleName: "任务格式",
+	settingStyleDesc:
+		"移动后任务的写法。自动 = 跟随最后一条列表项的标记，编号列表会接着往下数。",
+	styleAuto: "自动（跟随最后一条）",
+	styleNumbered: "编号（1.）",
+	styleDash: "短横线（-）",
+	styleStar: "星号（*）",
+	stylePlus: "加号（+）",
+	styleCheckbox: "保留勾选框（- [x]）",
+	settingPathModeName: "路径过滤模式",
+	settingPathModeDesc:
+		"黑名单：自动模式跳过列表中的路径。白名单：自动模式只在列表中的路径生效。",
+	pathModeBlacklist: "黑名单（跳过这些）",
+	pathModeWhitelist: "白名单（只处理这些）",
+	settingPathsName: "目录 / 文件",
+	settingPathsDesc:
+		"每行一个 vault 路径。黑名单模式下这些路径（含子目录）不自动移动；" +
+		"白名单模式下只在这些路径里自动移动（白名单为空时不会自动移动）。" +
+		"手动命令仍然可用。",
 };
 
 const de: Strings = {
@@ -86,13 +131,20 @@ const de: Strings = {
 	styleStar: "Stern (*)",
 	stylePlus: "Plus (+)",
 	styleCheckbox: "Checkbox behalten (- [x])",
-	settingExcludedName: "Ausgeschlossene Ordner/Dateien",
-	settingExcludedDesc:
-		"Ein Vault-Pfad pro Zeile. Der Auto-Modus bleibt in diesen Ordnern " +
-		"(inklusive Unterordnern) und Dateien inaktiv. Manuelle Befehle funktionieren weiterhin.",
+	settingPathModeName: "Pfadfilter-Modus",
+	settingPathModeDesc:
+		"Blacklist: Der Auto-Modus überspringt die gelisteten Pfade. " +
+		"Whitelist: Der Auto-Modus läuft nur in den gelisteten Pfaden.",
+	pathModeBlacklist: "Blacklist (diese überspringen)",
+	pathModeWhitelist: "Whitelist (nur diese)",
+	settingPathsName: "Ordner/Dateien",
+	settingPathsDesc:
+		"Ein Vault-Pfad pro Zeile. Blacklist überspringt diese Pfade (inklusive " +
+		"Unterordner); Whitelist verschiebt nur innerhalb dieser Pfade (eine leere " +
+		"Whitelist verschiebt nichts). Manuelle Befehle funktionieren weiterhin.",
 };
 
-const LANGUAGES: Record<Lang, Strings> = { en, de };
+const LANGUAGES: Record<Lang, Strings> = { en, zh, de };
 
 /** Returns the UI strings for the given language. */
 export function getStrings(lang: Lang): Strings {
