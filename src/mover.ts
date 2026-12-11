@@ -6,7 +6,6 @@ import {
 	blockEnd,
 	doneInsertIndex,
 	findDoneSection,
-	findPomodoroAnchor,
 	isBlockFullyDone,
 	parseEmptyListItem,
 	parseLines,
@@ -178,24 +177,20 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		const anchorLine = lines[insertAfter];
 		const targetIndent = anchorLine.match(/^\s*/)?.[0] ?? "";
 		const emptyItem = parseEmptyListItem(anchorLine);
-		const pomodoro = findPomodoroAnchor(lines, section);
-		// Tasks checked while a pomodoro entry is current are nested under it,
-		// so each pomodoro collects its own Done items.
-		const style: ResolvedStyle = pomodoro ? { kind: "checkbox" } : resolveListStyle(opts.listStyle, anchorLine);
+		const style = resolveListStyle(opts.listStyle, anchorLine);
 		// An empty placeholder item (e.g. "2. ") is filled in place instead of
 		// pushing the list one line further.
 		if (
-			!pomodoro &&
 			emptyItem?.kind === "numbered" &&
 			style.kind === "numbered" &&
 			emptyItem.number !== undefined
 		) {
 			style.start = emptyItem.number;
 		}
-		const movedLines = buildMoved(pomodoro ? pomodoro.indent : targetIndent, style);
+		const movedLines = buildMoved(targetIndent, style);
 		for (let i = 0; i < lines.length; i++) {
 			if (!movedSet.has(i)) result.push(lines[i]);
-			if (i === insertAfter && !emptyItem && !pomodoro) result.push(...movedLines);
+			if (i === insertAfter && !emptyItem) result.push(...movedLines);
 		}
 
 		// Minimal edits (original coordinates) so hosting editors do not have
@@ -209,11 +204,8 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		for (const b of blocks) {
 			edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
 		}
-		const anchorIndex = pomodoro ? pomodoro.afterIndex : insertAfter;
-		const lineEnd = clamp(lineStarts[anchorIndex] + lines[anchorIndex].length);
-		if (pomodoro) {
-			edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });
-		} else if (emptyItem) {
+		const lineEnd = clamp(lineStarts[insertAfter] + anchorLine.length);
+		if (emptyItem) {
 			edits.push({ start: lineStarts[insertAfter], end: lineEnd, text: movedLines.join(eol) });
 		} else {
 			edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });

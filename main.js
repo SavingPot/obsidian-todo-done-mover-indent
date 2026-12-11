@@ -232,31 +232,6 @@ function parseEmptyListItem(line) {
   if (bullet) return { kind: "bullet", marker: bullet[2] };
   return null;
 }
-var POMODORO_RE = /^\s*(?:[-*+]|\d+[.)])\s+(?:\*\*)?第\s*\d+\s*个番茄/;
-function findPomodoroAnchor(lines, section) {
-  var _a, _b, _c, _d;
-  let pomodoro = -1;
-  for (let i = section.contentStart; i < section.contentEnd; i++) {
-    if (POMODORO_RE.test(lines[i])) pomodoro = i;
-  }
-  if (pomodoro === -1) return null;
-  const baseIndent = (_b = (_a = lines[pomodoro].match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
-  let childIndent = baseIndent + "	";
-  let lastDescendant = -1;
-  for (let i = pomodoro + 1; i < section.contentEnd; i++) {
-    const line = lines[i];
-    if (line.trim() === "") continue;
-    if (!/^\s*(?:[-*+]|\d+[.)])(?:\s+|$)/.test(line)) continue;
-    const indent = (_d = (_c = line.match(/^\s*/)) == null ? void 0 : _c[0]) != null ? _d : "";
-    if (indent.length <= baseIndent.length) return null;
-    if (lastDescendant === -1) childIndent = indent;
-    lastDescendant = i;
-  }
-  return {
-    afterIndex: lastDescendant !== -1 ? lastDescendant : pomodoro,
-    indent: childIndent
-  };
-}
 
 // src/mover.ts
 var DATE_RE = /✅\s*\d{4}-\d{2}-\d{2}/;
@@ -382,15 +357,14 @@ function performMove(text, blocksToMove, opts) {
     const anchorLine = lines[insertAfter];
     const targetIndent = (_b = (_a = anchorLine.match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
     const emptyItem = parseEmptyListItem(anchorLine);
-    const pomodoro = findPomodoroAnchor(lines, section);
-    const style = pomodoro ? { kind: "checkbox" } : resolveListStyle(opts.listStyle, anchorLine);
-    if (!pomodoro && (emptyItem == null ? void 0 : emptyItem.kind) === "numbered" && style.kind === "numbered" && emptyItem.number !== void 0) {
+    const style = resolveListStyle(opts.listStyle, anchorLine);
+    if ((emptyItem == null ? void 0 : emptyItem.kind) === "numbered" && style.kind === "numbered" && emptyItem.number !== void 0) {
       style.start = emptyItem.number;
     }
-    const movedLines = buildMoved(pomodoro ? pomodoro.indent : targetIndent, style);
+    const movedLines = buildMoved(targetIndent, style);
     for (let i = 0; i < lines.length; i++) {
       if (!movedSet.has(i)) result.push(lines[i]);
-      if (i === insertAfter && !emptyItem && !pomodoro) result.push(...movedLines);
+      if (i === insertAfter && !emptyItem) result.push(...movedLines);
     }
     const lineStarts = [0];
     for (let i = 0; i < lines.length; i++) {
@@ -400,11 +374,8 @@ function performMove(text, blocksToMove, opts) {
     for (const b of blocks) {
       edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
     }
-    const anchorIndex = pomodoro ? pomodoro.afterIndex : insertAfter;
-    const lineEnd = clamp(lineStarts[anchorIndex] + lines[anchorIndex].length);
-    if (pomodoro) {
-      edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });
-    } else if (emptyItem) {
+    const lineEnd = clamp(lineStarts[insertAfter] + anchorLine.length);
+    if (emptyItem) {
       edits.push({ start: lineStarts[insertAfter], end: lineEnd, text: movedLines.join(eol) });
     } else {
       edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });

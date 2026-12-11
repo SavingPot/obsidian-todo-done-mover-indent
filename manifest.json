@@ -1,7 +1,7 @@
 {
 	"id": "todo-done-mover-indent",
 	"name": "To-Do to Done Mover (Indent)",
-	"version": "1.0.11",
+	"version": "1.0.12",
 	"minAppVersion": "1.0.0",
 	"description": "Move completed tasks into DoneList, matching the latest item's indentation and list format.",
 	"author": "SavingPot",
