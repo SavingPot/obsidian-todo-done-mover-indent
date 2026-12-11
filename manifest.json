@@ -1,9 +1,9 @@
 {
 	"id": "todo-done-mover-indent",
 	"name": "To-Do to Done Mover (Indent)",
-	"version": "1.0.5",
+	"version": "1.0.6",
 	"minAppVersion": "1.0.0",
-	"description": "Move completed checkbox tasks into DoneList, matching the latest DoneItem's indentation.",
+	"description": "Move completed tasks into DoneList, matching the latest item's indentation and list format.",
 	"author": "SavingPot",
 	"authorUrl": "https://github.com/SavingPot",
 	"isDesktopOnly": false

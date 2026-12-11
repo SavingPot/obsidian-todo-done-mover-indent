@@ -16,6 +16,14 @@ export interface Strings {
 	settingHeadingDesc: string;
 	settingDateName: string;
 	settingDateDesc: string;
+	settingStyleName: string;
+	settingStyleDesc: string;
+	styleAuto: string;
+	styleNumbered: string;
+	styleDash: string;
+	styleStar: string;
+	stylePlus: string;
+	styleCheckbox: string;
 	settingExcludedName: string;
 	settingExcludedDesc: string;
 }
@@ -36,6 +44,16 @@ const en: Strings = {
 		"Name of the target heading that completed tasks are moved under.",
 	settingDateName: "Append completion date",
 	settingDateDesc: 'Appends "✅ YYYY-MM-DD" to every moved, checked line.',
+	settingStyleName: "Task format",
+	settingStyleDesc:
+		"How moved tasks are written. Auto copies the last list item's marker " +
+		"and continues numbered lists.",
+	styleAuto: "Auto (match last item)",
+	styleNumbered: "Numbered (1.)",
+	styleDash: "Dash (-)",
+	styleStar: "Star (*)",
+	stylePlus: "Plus (+)",
+	styleCheckbox: "Keep checkbox (- [x])",
 	settingExcludedName: "Excluded folders/files",
 	settingExcludedDesc:
 		"One vault path per line. Auto mode stays inactive in these folders " +
@@ -58,6 +76,16 @@ const de: Strings = {
 		"Name der Ziel-Überschrift, unter die erledigte Aufgaben verschoben werden.",
 	settingDateName: "Erledigt-Datum anhängen",
 	settingDateDesc: 'Hängt "✅ JJJJ-MM-TT" an jede verschobene, abgehakte Zeile an.',
+	settingStyleName: "Aufgabenformat",
+	settingStyleDesc:
+		"Wie verschobene Aufgaben geschrieben werden. Automatisch übernimmt das " +
+		"letzte Listensymbol und zählt nummerierte Listen weiter.",
+	styleAuto: "Automatisch (letzter Eintrag)",
+	styleNumbered: "Nummeriert (1.)",
+	styleDash: "Strich (-)",
+	styleStar: "Stern (*)",
+	stylePlus: "Plus (+)",
+	styleCheckbox: "Checkbox behalten (- [x])",
 	settingExcludedName: "Ausgeschlossene Ordner/Dateien",
 	settingExcludedDesc:
 		"Ein Vault-Pfad pro Zeile. Der Auto-Modus bleibt in diesen Ordnern " +

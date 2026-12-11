@@ -1,5 +1,11 @@
 // Shared types and defaults. No Obsidian imports here so this stays unit-testable.
 
+/**
+ * How a moved task is written into the Done section.
+ * "auto" copies the marker of the last list item (and continues its numbering).
+ */
+export type ListStyle = "auto" | "numbered" | "dash" | "star" | "plus" | "checkbox";
+
 export interface DoneMoverSettings {
 	/** When on, fully completed tasks are moved automatically shortly after being checked. */
 	autoMode: boolean;
@@ -7,6 +13,8 @@ export interface DoneMoverSettings {
 	doneHeading: string;
 	/** When on, a "✅ YYYY-MM-DD" completion date is appended to moved checked lines. */
 	appendCompletionDate: boolean;
+	/** Marker style used for moved tasks. "auto" matches the last list item. */
+	listStyle: ListStyle;
 	/** Vault paths (folders or files) in which auto mode stays inactive. */
 	excludedPaths: string[];
 }
@@ -14,7 +22,8 @@ export interface DoneMoverSettings {
 export const DEFAULT_SETTINGS: DoneMoverSettings = {
 	autoMode: false,
 	doneHeading: "DoneList",
-	appendCompletionDate: true,
+	appendCompletionDate: false,
+	listStyle: "auto",
 	excludedPaths: [],
 };
 
@@ -22,6 +31,8 @@ export const DEFAULT_SETTINGS: DoneMoverSettings = {
 export interface MoveOptions {
 	doneHeading: string;
 	appendDate: boolean;
+	/** Marker style for the moved task line. */
+	listStyle: ListStyle;
 	/** Today's date as YYYY-MM-DD. Passed in so the logic stays deterministic/testable. */
 	today: string;
 }

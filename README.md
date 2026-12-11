@@ -1,8 +1,11 @@
 # To-Do to Done Mover (Indent)
 
-A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidian-todo-done-mover) with one focused change: completed tasks are moved into `DoneList` **after the latest list item**, and **inherit its indentation**, so they become siblings of the latest DoneItem instead of being appended at column 0 after trailing callouts.
+A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidian-todo-done-mover) with two focused changes:
 
-> 一个 Obsidian 插件：勾选完成后，把任务自动移动到 `DoneList`，并和最新那条 DoneItem **同级缩进吸附**。
+1. Completed tasks are inserted **after the latest list item** in `DoneList` and **inherit its indentation**, so they become siblings of the latest DoneItem instead of being appended at column 0 after trailing callouts.
+2. The moved task **adapts to the list format** already used in `DoneList` (numbered lists keep numbering, `-`/`*`/`+` stay as they are), or you can force a format in the settings.
+
+> 一个 Obsidian 插件：勾选完成后，把任务自动移动到 `DoneList`，和最新那条 DoneItem **同级缩进吸附**，并**自动匹配列表格式**（编号会接着往下数）。
 
 ## 和原版的区别
 
@@ -11,12 +14,15 @@ A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidi
 - 插到 Done 区“最后一条非空行”后面
 - 任务会被还原到顶格（0 缩进）
 - 如果 Done 区后面还有 `[!danger]` 之类的 callout，任务会跑到 callout 后面
+- 固定写成 `- [x] 任务`，并默认追加 `✅ YYYY-MM-DD`
 
 本 fork：
 
 - 插到 Done 区**最后一条列表项**后面（忽略后面的 callout / 普通段落）
 - 任务缩进会**复制最后一条列表项的前导空白**
-- 所以如果最新 DoneItem 是 `\t6. 总结...`，新任务就是 `\t- [x] ...`，和它同级
+- 任务格式**自动适配**：最后一条是 `6. ...` 就写成 `7. ...`，是 `- ...` 就写 `- ...`，是 `* ...` 就写 `* ...`
+- 也可以在设置里手动指定：编号 / `-` / `*` / `+` / 保留 checkbox
+- 完成日期**默认不追加**，需要时在设置里打开
 
 ## 效果
 
@@ -30,9 +36,13 @@ A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidi
 	6. 总结出了我的笔记空行风格，以便 AI 把笔记变得赏心悦目
 
 [!danger] 记得完成数学作业
+
+## 预期事项 TODO
+
+- [ ] 高数作业
 ```
 
-勾选一个 TODO 后：
+勾选 `高数作业` 后（`auto` 模式）：
 
 ```markdown
 ## DoneList
@@ -40,10 +50,15 @@ A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidi
 2. 把工程制图翘了
 	1. 写下感受
 	6. 总结出了我的笔记空行风格，以便 AI 把笔记变得赏心悦目
-	- [x] 高数作业 ✅ 2026-12-11
+	7. 高数作业
 
 [!danger] 记得完成数学作业
+
+## 预期事项 TODO
+
 ```
+
+再勾一个就继续接 `8.`，并且始终和最新的 DoneItem 同级。
 
 ## 安装
 
@@ -75,8 +90,16 @@ SavingPot/obsidian-todo-done-mover-indent
 |---|---|---|
 | Auto mode | 勾选后自动移动 | 关 |
 | Done heading | 目标标题文本，不含 `##` | `DoneList` |
-| Append completion date | 移动到任务末尾追加 `✅ YYYY-MM-DD` | 开 |
+| Append completion date | 移动到任务末尾追加 `✅ YYYY-MM-DD` | 关 |
+| Task format | 移动后的写法：`Auto` / `Numbered` / `Dash` / `Star` / `Plus` / `Keep checkbox` | `Auto` |
 | Excluded folders/files | 这些路径下不自动移动（手动命令仍可用） | 空 |
+
+`Task format` 说明：
+
+- **Auto**：跟随 Done 区最后一条列表项的标记；编号列表会接着上一条的编号 +1
+- **Numbered**：强制写成 `1.`、`2.`…，有上一条编号就接着数
+- **Dash / Star / Plus**：分别写成 `- `、`* `、`+ `
+- **Keep checkbox**：保留 `- [x] ` 勾选框
 
 ## 使用
 
@@ -94,15 +117,16 @@ SavingPot/obsidian-todo-done-mover-indent
 - [ ] 写高数作业
 ```
 
-3. 勾选它。约 0.4 秒后，它会移动到 `DoneList` 的最后一条列表项后面，缩进与最后一条同级。
+3. 勾选它。约 0.4 秒后，它会移动到 `DoneList` 的最后一条列表项后面，缩进和格式与最后一条同级。
 
 ## 注意
 
-- 只处理 **`- [ ]`** 任务；`* [ ]` 和 `+ [ ]` 不会被识别。
+- 只处理 **`- [ ]`** 任务；`* [ ]` 和 `+ [ ]` 不会被识别为待移动的源任务。
 - 自动移动依赖编辑视图的 `editor-change`；在 **Reading view** 里勾选可能不会触发。
 - 会移动当前笔记里**所有**已完成的 `- [ ]` 任务（包括每日习惯等），不会只限定某一个 section。
+- 格式适配只作用于**被移动任务的第一行**；它下面的子任务保持原样，只跟随缩进。
 - 目标标题按文本匹配，不区分标题级别；默认 `DoneList`。
-- 如果 Done 区没有列表项，会退回到最后一条非空行/标题。
+- 如果 Done 区没有列表项，会退回到最后一条非空行/标题，格式为 `- 任务`（不带勾选框）。
 
 ## 开发
 

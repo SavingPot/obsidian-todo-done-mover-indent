@@ -1,6 +1,6 @@
 // Pure task-moving logic — no Obsidian imports, fully unit-testable.
 
-import { MoveOptions, MoveResult, TaskBlock } from "./types";
+import { ListStyle, MoveOptions, MoveResult, TaskBlock } from "./types";
 import {
 	TASK_RE,
 	blockEnd,
@@ -54,6 +54,77 @@ function inDoneSection(
 	);
 }
 
+/** Resolved marker used to write the moved task line. */
+type ResolvedStyle =
+	| { kind: "numbered"; delimiter: string; start: number }
+	| { kind: "bullet"; marker: string }
+	| { kind: "checkbox" };
+
+/**
+ * Works out the marker to use. In "auto" mode it copies the last list item:
+ * numbered lists continue their number, bullet lists keep their bullet, and
+ * checkbox lists keep a checked checkbox.
+ */
+export function resolveListStyle(mode: ListStyle, lastLine: string): ResolvedStyle {
+	const numbered = lastLine.match(/^\s*(\d+)([.)])\s+/);
+	const checkbox = lastLine.match(/^\s*[-*+]\s+\[[ xX]\]\s+/);
+	const bullet = lastLine.match(/^\s*([-*+])\s+/);
+
+	switch (mode) {
+		case "numbered":
+			return {
+				kind: "numbered",
+				delimiter: numbered?.[2] ?? ".",
+				start: numbered ? parseInt(numbered[1], 10) + 1 : 1,
+			};
+		case "checkbox":
+			return { kind: "checkbox" };
+		case "dash":
+			return { kind: "bullet", marker: "-" };
+		case "star":
+			return { kind: "bullet", marker: "*" };
+		case "plus":
+			return { kind: "bullet", marker: "+" };
+		default:
+			if (numbered) {
+				return {
+					kind: "numbered",
+					delimiter: numbered[2],
+					start: parseInt(numbered[1], 10) + 1,
+				};
+			}
+			if (checkbox) return { kind: "checkbox" };
+			if (bullet) return { kind: "bullet", marker: bullet[1] };
+			return { kind: "bullet", marker: "-" };
+	}
+}
+
+/** Rewrites a task line as a plain DoneList entry using the resolved style. */
+function formatRootLine(line: string, indent: string, style: ResolvedStyle, number: number): string {
+	const m = line.match(TASK_RE);
+	if (!m) return indent + line.trim();
+	const text = m[3].trim();
+	switch (style.kind) {
+		case "numbered":
+			return `${indent}${number}${style.delimiter} ${text}`;
+		case "checkbox":
+			return `${indent}- [x] ${text}`;
+		default:
+			return `${indent}${style.marker} ${text}`;
+	}
+}
+
+/** Prefixes every non-blank line of a prepared block with the target indent. */
+function applyIndent(blockLines: string[], indent: string, style: ResolvedStyle, firstNumber: number): string[] {
+	return blockLines.map((line, index) => {
+		if (line.trim() === "") return line;
+		if (index === 0) {
+			return formatRootLine(line, indent + (line.match(/^\s*/)?.[0] ?? ""), style, firstNumber);
+		}
+		return indent + line;
+	});
+}
+
 /**
  * Moves the given blocks into the Done section. Pure: takes document text,
  * returns new text. Blocks already inside the Done section must be filtered
@@ -70,25 +141,33 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		for (let i = b.start; i <= b.end; i++) movedSet.add(i);
 	}
 
-	let movedLines: string[] = [];
-	for (const b of blocks) {
+	const prepared = blocks.map((b) => {
 		let blockLines = dedent(lines.slice(b.start, b.end + 1));
 		if (opts.appendDate) blockLines = appendDateToBlock(blockLines, opts.today);
-		movedLines = movedLines.concat(blockLines);
-	}
+		return blockLines;
+	});
 
 	const section = findDoneSection(lines, opts.doneHeading);
 	const result: string[] = [];
 
+	const buildMoved = (targetIndent: string, anchorLine: string): string[] => {
+		const style = resolveListStyle(opts.listStyle, anchorLine);
+		let next = style.kind === "numbered" ? style.start : 0;
+		const out: string[] = [];
+		for (const blockLines of prepared) {
+			out.push(...applyIndent(blockLines, targetIndent, style, next));
+			if (style.kind === "numbered") next += 1;
+		}
+		return out;
+	};
+
 	if (section) {
 		const insertAfter = doneInsertIndex(lines, section);
 		const targetIndent = lines[insertAfter].match(/^\s*/)?.[0] ?? "";
-		const indentedMoved = movedLines.map((line) =>
-			line.trim() === "" ? line : targetIndent + line
-		);
+		const movedLines = buildMoved(targetIndent, lines[insertAfter]);
 		for (let i = 0; i < lines.length; i++) {
 			if (!movedSet.has(i)) result.push(lines[i]);
-			if (i === insertAfter) result.push(...indentedMoved);
+			if (i === insertAfter) result.push(...movedLines);
 		}
 	} else {
 		for (let i = 0; i < lines.length; i++) {
@@ -99,7 +178,7 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		}
 		result.push("### " + opts.doneHeading.trim());
 		result.push("");
-		result.push(...movedLines);
+		result.push(...buildMoved("", ""));
 	}
 
 	return { text: result.join(eol), movedCount: blocks.length };

@@ -28,7 +28,8 @@ var import_obsidian2 = require("obsidian");
 var DEFAULT_SETTINGS = {
   autoMode: false,
   doneHeading: "DoneList",
-  appendCompletionDate: true,
+  appendCompletionDate: false,
+  listStyle: "auto",
   excludedPaths: []
 };
 
@@ -58,6 +59,12 @@ var DoneMoverSettingTab = class extends import_obsidian.PluginSettingTab {
     new import_obsidian.Setting(containerEl).setName(s.settingDateName).setDesc(s.settingDateDesc).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.appendCompletionDate).onChange(async (value) => {
         this.plugin.settings.appendCompletionDate = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName(s.settingStyleName).setDesc(s.settingStyleDesc).addDropdown(
+      (dropdown) => dropdown.addOption("auto", s.styleAuto).addOption("numbered", s.styleNumbered).addOption("dash", s.styleDash).addOption("star", s.styleStar).addOption("plus", s.stylePlus).addOption("checkbox", s.styleCheckbox).setValue(this.plugin.settings.listStyle).onChange(async (value) => {
+        this.plugin.settings.listStyle = value;
         await this.plugin.saveSettings();
       })
     );
@@ -197,6 +204,62 @@ function dedent(blockLines) {
 function inDoneSection(block, section) {
   return section !== null && block.start >= section.headingIndex && block.start < section.contentEnd;
 }
+function resolveListStyle(mode, lastLine) {
+  var _a;
+  const numbered = lastLine.match(/^\s*(\d+)([.)])\s+/);
+  const checkbox = lastLine.match(/^\s*[-*+]\s+\[[ xX]\]\s+/);
+  const bullet = lastLine.match(/^\s*([-*+])\s+/);
+  switch (mode) {
+    case "numbered":
+      return {
+        kind: "numbered",
+        delimiter: (_a = numbered == null ? void 0 : numbered[2]) != null ? _a : ".",
+        start: numbered ? parseInt(numbered[1], 10) + 1 : 1
+      };
+    case "checkbox":
+      return { kind: "checkbox" };
+    case "dash":
+      return { kind: "bullet", marker: "-" };
+    case "star":
+      return { kind: "bullet", marker: "*" };
+    case "plus":
+      return { kind: "bullet", marker: "+" };
+    default:
+      if (numbered) {
+        return {
+          kind: "numbered",
+          delimiter: numbered[2],
+          start: parseInt(numbered[1], 10) + 1
+        };
+      }
+      if (checkbox) return { kind: "checkbox" };
+      if (bullet) return { kind: "bullet", marker: bullet[1] };
+      return { kind: "bullet", marker: "-" };
+  }
+}
+function formatRootLine(line, indent, style, number) {
+  const m = line.match(TASK_RE);
+  if (!m) return indent + line.trim();
+  const text = m[3].trim();
+  switch (style.kind) {
+    case "numbered":
+      return `${indent}${number}${style.delimiter} ${text}`;
+    case "checkbox":
+      return `${indent}- [x] ${text}`;
+    default:
+      return `${indent}${style.marker} ${text}`;
+  }
+}
+function applyIndent(blockLines, indent, style, firstNumber) {
+  return blockLines.map((line, index) => {
+    var _a, _b;
+    if (line.trim() === "") return line;
+    if (index === 0) {
+      return formatRootLine(line, indent + ((_b = (_a = line.match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : ""), style, firstNumber);
+    }
+    return indent + line;
+  });
+}
 function performMove(text, blocksToMove, opts) {
   var _a, _b;
   if (blocksToMove.length === 0) return { text, movedCount: 0 };
@@ -206,23 +269,30 @@ function performMove(text, blocksToMove, opts) {
   for (const b of blocks) {
     for (let i = b.start; i <= b.end; i++) movedSet.add(i);
   }
-  let movedLines = [];
-  for (const b of blocks) {
+  const prepared = blocks.map((b) => {
     let blockLines = dedent(lines.slice(b.start, b.end + 1));
     if (opts.appendDate) blockLines = appendDateToBlock(blockLines, opts.today);
-    movedLines = movedLines.concat(blockLines);
-  }
+    return blockLines;
+  });
   const section = findDoneSection(lines, opts.doneHeading);
   const result = [];
+  const buildMoved = (targetIndent, anchorLine) => {
+    const style = resolveListStyle(opts.listStyle, anchorLine);
+    let next = style.kind === "numbered" ? style.start : 0;
+    const out = [];
+    for (const blockLines of prepared) {
+      out.push(...applyIndent(blockLines, targetIndent, style, next));
+      if (style.kind === "numbered") next += 1;
+    }
+    return out;
+  };
   if (section) {
     const insertAfter = doneInsertIndex(lines, section);
     const targetIndent = (_b = (_a = lines[insertAfter].match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
-    const indentedMoved = movedLines.map(
-      (line) => line.trim() === "" ? line : targetIndent + line
-    );
+    const movedLines = buildMoved(targetIndent, lines[insertAfter]);
     for (let i = 0; i < lines.length; i++) {
       if (!movedSet.has(i)) result.push(lines[i]);
-      if (i === insertAfter) result.push(...indentedMoved);
+      if (i === insertAfter) result.push(...movedLines);
     }
   } else {
     for (let i = 0; i < lines.length; i++) {
@@ -233,7 +303,7 @@ function performMove(text, blocksToMove, opts) {
     }
     result.push("### " + opts.doneHeading.trim());
     result.push("");
-    result.push(...movedLines);
+    result.push(...buildMoved("", ""));
   }
   return { text: result.join(eol), movedCount: blocks.length };
 }
@@ -285,6 +355,14 @@ var en = {
   settingHeadingDesc: "Name of the target heading that completed tasks are moved under.",
   settingDateName: "Append completion date",
   settingDateDesc: 'Appends "\u2705 YYYY-MM-DD" to every moved, checked line.',
+  settingStyleName: "Task format",
+  settingStyleDesc: "How moved tasks are written. Auto copies the last list item's marker and continues numbered lists.",
+  styleAuto: "Auto (match last item)",
+  styleNumbered: "Numbered (1.)",
+  styleDash: "Dash (-)",
+  styleStar: "Star (*)",
+  stylePlus: "Plus (+)",
+  styleCheckbox: "Keep checkbox (- [x])",
   settingExcludedName: "Excluded folders/files",
   settingExcludedDesc: "One vault path per line. Auto mode stays inactive in these folders (including subfolders) and files. Manual commands still work."
 };
@@ -301,6 +379,14 @@ var de = {
   settingHeadingDesc: "Name der Ziel-\xDCberschrift, unter die erledigte Aufgaben verschoben werden.",
   settingDateName: "Erledigt-Datum anh\xE4ngen",
   settingDateDesc: 'H\xE4ngt "\u2705 JJJJ-MM-TT" an jede verschobene, abgehakte Zeile an.',
+  settingStyleName: "Aufgabenformat",
+  settingStyleDesc: "Wie verschobene Aufgaben geschrieben werden. Automatisch \xFCbernimmt das letzte Listensymbol und z\xE4hlt nummerierte Listen weiter.",
+  styleAuto: "Automatisch (letzter Eintrag)",
+  styleNumbered: "Nummeriert (1.)",
+  styleDash: "Strich (-)",
+  styleStar: "Stern (*)",
+  stylePlus: "Plus (+)",
+  styleCheckbox: "Checkbox behalten (- [x])",
   settingExcludedName: "Ausgeschlossene Ordner/Dateien",
   settingExcludedDesc: "Ein Vault-Pfad pro Zeile. Der Auto-Modus bleibt in diesen Ordnern (inklusive Unterordnern) und Dateien inaktiv. Manuelle Befehle funktionieren weiterhin."
 };
@@ -371,6 +457,7 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     return {
       doneHeading: this.settings.doneHeading,
       appendDate: this.settings.appendCompletionDate,
+      listStyle: this.settings.listStyle,
       today: formatToday()
     };
   }

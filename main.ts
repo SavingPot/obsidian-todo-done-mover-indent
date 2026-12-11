@@ -88,6 +88,7 @@ export default class DoneMoverPlugin extends Plugin {
 		return {
 			doneHeading: this.settings.doneHeading,
 			appendDate: this.settings.appendCompletionDate,
+			listStyle: this.settings.listStyle,
 			today: formatToday(),
 		};
 	}

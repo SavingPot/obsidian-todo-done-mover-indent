@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type DoneMoverPlugin from "../main";
+import type { ListStyle } from "./types";
 
 export class DoneMoverSettingTab extends PluginSettingTab {
 	plugin: DoneMoverPlugin;
@@ -45,6 +46,24 @@ export class DoneMoverSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.appendCompletionDate)
 					.onChange(async (value) => {
 						this.plugin.settings.appendCompletionDate = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(s.settingStyleName)
+			.setDesc(s.settingStyleDesc)
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption("auto", s.styleAuto)
+					.addOption("numbered", s.styleNumbered)
+					.addOption("dash", s.styleDash)
+					.addOption("star", s.styleStar)
+					.addOption("plus", s.stylePlus)
+					.addOption("checkbox", s.styleCheckbox)
+					.setValue(this.plugin.settings.listStyle)
+					.onChange(async (value) => {
+						this.plugin.settings.listStyle = value as ListStyle;
 						await this.plugin.saveSettings();
 					})
 			);
