@@ -257,13 +257,7 @@ export default class DoneMoverPlugin extends Plugin {
 	private applyResult(editor: Editor, result: MoveResult) {
 		if (result.movedCount === 0) return;
 		if (result.edits && result.edits.length > 0) {
-			editor.transaction({
-				changes: result.edits.map((edit) => ({
-					from: editor.offsetToPos(edit.start),
-					to: editor.offsetToPos(edit.end),
-					text: edit.text,
-				})),
-			});
+			this.applyEditorChanges(editor, result.edits);
 			return;
 		}
 		const cursor = editor.getCursor();
@@ -271,6 +265,48 @@ export default class DoneMoverPlugin extends Plugin {
 		const line = Math.min(cursor.line, editor.lastLine());
 		const ch = Math.min(cursor.ch, editor.getLine(line).length);
 		editor.setCursor({ line, ch });
+	}
+
+	/**
+	 * Applies minimal edits to an editor while keeping the viewport put: the
+	 * transaction can otherwise scroll to the edited line (e.g. the DoneList),
+	 * which is jarring when the change happens away from the cursor.
+	 */
+	private applyEditorChanges(editor: Editor, edits: TextEdit[]): void {
+		if (!this.settings.keepViewport) {
+			editor.transaction({
+				changes: edits.map((edit) => ({
+					from: editor.offsetToPos(edit.start),
+					to: editor.offsetToPos(edit.end),
+					text: edit.text,
+				})),
+			});
+			return;
+		}
+		const scroll = editor.getScrollInfo();
+		const selections = editor.listSelections().map((selection) => ({
+			from: editor.posToOffset(selection.anchor),
+			to: editor.posToOffset(selection.head),
+		}));
+		editor.transaction({
+			changes: edits.map((edit) => ({
+				from: editor.offsetToPos(edit.start),
+				to: editor.offsetToPos(edit.end),
+				text: edit.text,
+			})),
+		});
+		const ranges = selections.map((selection) => ({
+			anchor: editor.offsetToPos(mapOffset(selection.from, edits)),
+			head: editor.offsetToPos(mapOffset(selection.to, edits)),
+		}));
+		if (ranges.length > 0) editor.setSelections(ranges);
+		// Setting a selection that is far from the viewport (or applying the
+		// change itself) can scroll the editor to it. Restore the scroll now,
+		// and once more after the editor has settled, so neither the cursor
+		// nor the viewport moves.
+		const restore = () => editor.scrollTo(scroll.left, scroll.top);
+		restore();
+		window.requestAnimationFrame(restore);
 	}
 
 	// ── DidaSync integration ──────────────────────────────────────────────────
@@ -381,29 +417,7 @@ export default class DoneMoverPlugin extends Plugin {
 			this.moving = true;
 			try {
 				if (outcome.edits && outcome.edits.length > 0) {
-					const editor = view.editor;
-					const edits = outcome.edits;
-					// Keep the viewport put: remember where the user was and
-					// restore it after the transaction (which can otherwise
-					// scroll to the edited line).
-					const scroll = editor.getScrollInfo();
-					const selections = editor.listSelections().map((selection) => ({
-						from: editor.posToOffset(selection.anchor),
-						to: editor.posToOffset(selection.head),
-					}));
-					editor.transaction({
-						changes: edits.map((edit) => ({
-							from: editor.offsetToPos(edit.start),
-							to: editor.offsetToPos(edit.end),
-							text: edit.text,
-						})),
-					});
-					const ranges = selections.map((selection) => ({
-						anchor: editor.offsetToPos(mapOffset(selection.from, edits)),
-						head: editor.offsetToPos(mapOffset(selection.to, edits)),
-					}));
-					if (ranges.length > 0) editor.setSelections(ranges);
-					editor.scrollTo(scroll.left, scroll.top);
+					this.applyEditorChanges(view.editor, outcome.edits);
 				} else {
 					view.editor.setValue(outcome.text);
 				}

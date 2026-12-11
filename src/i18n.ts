@@ -34,6 +34,8 @@ export interface Strings {
 	settingIntegrationDesc: string;
 	settingDayStartName: string;
 	settingDayStartDesc: string;
+	settingKeepViewportName: string;
+	settingKeepViewportDesc: string;
 	confirmTitle: string;
 	confirmBody: (task: string, file: string) => string;
 	confirmYes: string;
@@ -88,6 +90,10 @@ const en: Strings = {
 	settingDayStartDesc:
 		"Times before this hour count as the previous day (0–23). 3 means " +
 		"anything before 03:00 belongs to yesterday's daily note.",
+	settingKeepViewportName: "Keep the viewport in place",
+	settingKeepViewportDesc:
+		"Keep the current view (scroll position) unchanged when a task is " +
+		"moved into or out of the Done section.",
 	confirmTitle: "Copy completed task?",
 	confirmBody: (task, file) =>
 		`DidaSync reports "${task}" as completed, but the completion time is ` +
@@ -137,7 +143,11 @@ const zh: Strings = {
 		"再把对应条目删掉。",
 	settingDayStartName: "几点算第二天",
 	settingDayStartDesc:
-		"早于该小时的时间算作前一天（0–23）。默认 3，表示 03:00 之前都算昨天。",
+		"早于该小时的时间算作前一天（0–23）。默认 3，表示超过 03:00 才会被当成第二天。",
+	settingKeepViewportName: "保持视口不动",
+	settingKeepViewportDesc:
+		"任务移入 / 移出 Done 区时，保持当前画面（滚动位置）不变，" +
+		"不跳到改动的行。",
 	confirmTitle: "复制这个已完成任务？",
 	confirmBody: (task, file) =>
 		`DidaSync 报告「${task}」已完成，但不知道完成时间。要写入「${file}」的 DoneList 吗？`,
@@ -193,6 +203,10 @@ const de: Strings = {
 	settingDayStartDesc:
 		"Zeiten vor dieser Stunde zählen zum Vortag (0–23). 3 bedeutet: vor " +
 		"03:00 gehört alles zum gestrigen Tagesnotiz.",
+	settingKeepViewportName: "Ansicht nicht verschieben",
+	settingKeepViewportDesc:
+		"Die aktuelle Ansicht (Scrollposition) unverändert lassen, wenn eine " +
+		"Aufgabe in den Done-Bereich verschoben oder daraus entfernt wird.",
 	confirmTitle: "Erledigte Aufgabe kopieren?",
 	confirmBody: (task, file) =>
 		`DidaSync meldet "${task}" als erledigt, aber der Erledigungszeitpunkt ist ` +

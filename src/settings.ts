@@ -129,5 +129,17 @@ export class DoneMoverSettingTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					})
 			);
+
+		new Setting(containerEl)
+			.setName(s.settingKeepViewportName)
+			.setDesc(s.settingKeepViewportDesc)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.keepViewport)
+					.onChange(async (value) => {
+						this.plugin.settings.keepViewport = value;
+						await this.plugin.saveSettings();
+					})
+			);
 	}
 }

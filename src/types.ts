@@ -60,6 +60,8 @@ export interface DoneMoverSettings {
 	didaIntegration: boolean;
 	/** Hour (0–23) at which a new day starts. 3 means times before 03:00 count as yesterday. */
 	dayStartHour: number;
+	/** When on, moving tasks to/from the Done section keeps the cursor and scroll position. */
+	keepViewport: boolean;
 	/** didaId → vault path of the note the entry was written to (for later removal). */
 	didaIndex: Record<string, string>;
 }
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: DoneMoverSettings = {
 	paths: [],
 	didaIntegration: true,
 	dayStartHour: 3,
+	keepViewport: true,
 	didaIndex: {},
 };
 

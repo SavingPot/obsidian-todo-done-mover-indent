@@ -34,6 +34,7 @@ var DEFAULT_SETTINGS = {
   paths: [],
   didaIntegration: true,
   dayStartHour: 3,
+  keepViewport: true,
   didaIndex: {}
 };
 
@@ -118,6 +119,12 @@ var DoneMoverSettingTab = class extends import_obsidian.PluginSettingTab {
     new import_obsidian.Setting(containerEl).setName(s.settingDayStartName).setDesc(s.settingDayStartDesc).addText(
       (text) => text.setPlaceholder("3").setValue(String(this.plugin.settings.dayStartHour)).onChange(async (value) => {
         this.plugin.settings.dayStartHour = normalizeDayStartHour(value);
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName(s.settingKeepViewportName).setDesc(s.settingKeepViewportDesc).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.keepViewport).onChange(async (value) => {
+        this.plugin.settings.keepViewport = value;
         await this.plugin.saveSettings();
       })
     );
@@ -509,6 +516,8 @@ var en = {
   settingIntegrationDesc: "Copy tasks completed in DidaSync into the Done section, and remove them again when the task is un-completed.",
   settingDayStartName: "Day start hour",
   settingDayStartDesc: "Times before this hour count as the previous day (0–23). 3 means anything before 03:00 belongs to yesterday's daily note.",
+  settingKeepViewportName: "Keep the viewport in place",
+  settingKeepViewportDesc: "Keep the current view (scroll position) unchanged when a task is moved into or out of the Done section.",
   confirmTitle: "Copy completed task?",
   confirmBody: (task, file) => `DidaSync reports "${task}" as completed, but the completion time is unknown. Add it to the Done section of "${file}"?`,
   confirmYes: "Add to DoneList",
@@ -547,7 +556,9 @@ var zh = {
   settingIntegrationName: "DidaSync 联动",
   settingIntegrationDesc: "把在 DidaSync 里完成的任务复制到 Done 区；在 DidaSync 里取消完成时，再把对应条目删掉。",
   settingDayStartName: "几点算第二天",
-  settingDayStartDesc: "早于该小时的时间算作前一天（0–23）。默认 3，表示 03:00 之前都算昨天。",
+  settingDayStartDesc: "早于该小时的时间算作前一天（0–23）。默认 3，表示超过 03:00 才会被当成第二天。",
+  settingKeepViewportName: "保持视口不动",
+  settingKeepViewportDesc: "任务移入 / 移出 Done 区时，保持当前画面（滚动位置）不变，不跳到改动的行。",
   confirmTitle: "复制这个已完成任务？",
   confirmBody: (task, file) => `DidaSync 报告「${task}」已完成，但不知道完成时间。要写入「${file}」的 DoneList 吗？`,
   confirmYes: "写入 DoneList",
@@ -587,6 +598,8 @@ var de = {
   settingIntegrationDesc: "Kopiert in DidaSync erledigte Aufgaben in den Done-Bereich und entfernt sie wieder, wenn die Aufgabe zurückgesetzt wird.",
   settingDayStartName: "Tagesbeginn (Stunde)",
   settingDayStartDesc: "Zeiten vor dieser Stunde zählen zum Vortag (0–23). 3 bedeutet: vor 03:00 gehört alles zum gestrigen Tagesnotiz.",
+  settingKeepViewportName: "Ansicht nicht verschieben",
+  settingKeepViewportDesc: "Die aktuelle Ansicht (Scrollposition) unverändert lassen, wenn eine Aufgabe in den Done-Bereich verschoben oder daraus entfernt wird.",
   confirmTitle: "Erledigte Aufgabe kopieren?",
   confirmBody: (task, file) => `DidaSync meldet "${task}" als erledigt, aber der Erledigungszeitpunkt ist unbekannt. In den Done-Bereich von "${file}" einfügen?`,
   confirmYes: "In DoneList einfügen",
@@ -1140,13 +1153,7 @@ var DoneMoverPlugin = class extends import_obsidian4.Plugin {
   applyResult(editor, result) {
     if (result.movedCount === 0) return;
     if (result.edits && result.edits.length > 0) {
-      editor.transaction({
-        changes: result.edits.map((edit) => ({
-          from: editor.offsetToPos(edit.start),
-          to: editor.offsetToPos(edit.end),
-          text: edit.text
-        }))
-      });
+      this.applyEditorChanges(editor, result.edits);
       return;
     }
     const cursor = editor.getCursor();
@@ -1154,6 +1161,43 @@ var DoneMoverPlugin = class extends import_obsidian4.Plugin {
     const line = Math.min(cursor.line, editor.lastLine());
     const ch = Math.min(cursor.ch, editor.getLine(line).length);
     editor.setCursor({ line, ch });
+  }
+  /**
+   * Applies minimal edits to an editor while keeping the viewport put: the
+   * transaction can otherwise scroll to the edited line (e.g. the DoneList),
+   * which is jarring when the change happens away from the cursor.
+   */
+  applyEditorChanges(editor, edits) {
+    if (!this.settings.keepViewport) {
+      editor.transaction({
+        changes: edits.map((edit) => ({
+          from: editor.offsetToPos(edit.start),
+          to: editor.offsetToPos(edit.end),
+          text: edit.text
+        }))
+      });
+      return;
+    }
+    const scroll = editor.getScrollInfo();
+    const selections = editor.listSelections().map((selection) => ({
+      from: editor.posToOffset(selection.anchor),
+      to: editor.posToOffset(selection.head)
+    }));
+    editor.transaction({
+      changes: edits.map((edit) => ({
+        from: editor.offsetToPos(edit.start),
+        to: editor.offsetToPos(edit.end),
+        text: edit.text
+      }))
+    });
+    const ranges = selections.map((selection) => ({
+      anchor: editor.offsetToPos(mapOffset(selection.from, edits)),
+      head: editor.offsetToPos(mapOffset(selection.to, edits))
+    }));
+    if (ranges.length > 0) editor.setSelections(ranges);
+    const restore = () => editor.scrollTo(scroll.left, scroll.top);
+    restore();
+    window.requestAnimationFrame(restore);
   }
   // ── DidaSync integration ──────────────────────────────────────────────────
   /** Handles a "task completed" broadcast from DidaSync. */
@@ -1244,26 +1288,7 @@ var DoneMoverPlugin = class extends import_obsidian4.Plugin {
       this.moving = true;
       try {
         if (outcome2.edits && outcome2.edits.length > 0) {
-          const editor = view.editor;
-          const edits = outcome2.edits;
-          const scroll = editor.getScrollInfo();
-          const selections = editor.listSelections().map((selection) => ({
-            from: editor.posToOffset(selection.anchor),
-            to: editor.posToOffset(selection.head)
-          }));
-          editor.transaction({
-            changes: edits.map((edit) => ({
-              from: editor.offsetToPos(edit.start),
-              to: editor.offsetToPos(edit.end),
-              text: edit.text
-            }))
-          });
-          const ranges = selections.map((selection) => ({
-            anchor: editor.offsetToPos(mapOffset(selection.from, edits)),
-            head: editor.offsetToPos(mapOffset(selection.to, edits))
-          }));
-          if (ranges.length > 0) editor.setSelections(ranges);
-          editor.scrollTo(scroll.left, scroll.top);
+          this.applyEditorChanges(view.editor, outcome2.edits);
         } else {
           view.editor.setValue(outcome2.text);
         }
