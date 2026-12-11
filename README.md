@@ -1,32 +1,21 @@
 # To-Do to Done Mover (Indent)
 
-> 勾选完成，任务自动进 `DoneList`，和最新那条 DoneItem 同级缩进、同种格式。
+> 勾选完成，任务立刻进 `DoneList`，和最新那条 DoneItem 同级缩进、同种格式。
 
-这是 [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidian-todo-done-mover) 的 fork，只改了两件事：
-
-1. 移动后的任务插在 `DoneList` **最后一条列表项**后面，并**沿用它的缩进**，所以会和最新那条 DoneItem 同级，而不是顶格跑到 `[!danger]` 之类的尾巴后面。
-2. 任务格式**自动适配** DoneList 已有的写法：编号列表接着编号，`-` / `*` / `+` 保持一致；也可以在设置里手动指定。
+一个 Obsidian 插件：把已完成的任务自动收进 `DoneList`，并且放对位置、写对格式。
 
 界面支持 **中文 / English / Deutsch**，跟随 Obsidian 语言自动切换。
 
-## 和原版的区别
+## 功能
 
-原版：
-
-- 插到 Done 区「最后一条非空行」后面
-- 任务会被还原到顶格（0 缩进）
-- 如果 Done 区后面还有 `[!danger]` 之类的 callout，任务会跑到 callout 后面
-- 固定写成 `- [x] 任务`，并默认追加 `✅ YYYY-MM-DD`
-
-本 fork：
-
-- 插到 Done 区**最后一条列表项**后面（忽略后面的 callout / 普通段落）
-- 任务缩进会**复制最后一条列表项的前导空白**
-- 任务格式**自动适配**：最后一条是 `6. ...` 就写成 `7. ...`，是 `- ...` 就写 `- ...`，是 `* ...` 就写 `* ...`
-- 也可以在设置里手动指定：编号 / `-` / `*` / `+` / 保留 checkbox
-- 完成日期**默认不追加**，需要时在设置里打开
-- 路径过滤支持**黑名单 / 白名单**两种模式，默认黑名单
-- 界面支持中文
+- **勾选即移动**：点复选框的那一刻触发，毫秒级完成，不做定时扫描
+- **同级吸附**：移动后的任务插在 Done 区最后一条列表项后面，缩进沿用它的
+- **格式自适应**：DoneList 是编号列表就接着编号（`6.` → `7.`），是 `-` / `*` / `+` 就保持同样的符号；也可手动指定
+- **完成日期可选**：需要时在设置里打开，默认不追加
+- **整块移动**：任务连同子任务一起移走，子任务保持相对缩进
+- **路径过滤**：黑名单 / 白名单两种模式，自动模式只在你指定的范围内工作
+- **不改动视图**：移动只替换变化的两小段，光标和滚动位置保持不动
+- **三种界面语言**：中文、English、Deutsch
 
 ## 自动模式是怎么工作的
 
@@ -34,10 +23,10 @@ Auto mode **只在你勾选复选框的那一下触发，而且立即移动**，
 
 1. 插件记住每个笔记上一次的内容（快照）。
 2. 每次编辑（`editor-change`）后，对比编辑前后：只有当某一行从 `- [ ]` 变成 `- [x]`、缩进和文字都没变时，才认定这是一次「勾选」。其他插件追加的 `✅ 日期` 之类后缀不影响判断。
-3. 一旦检测到勾选，就在下一个 tick 立刻移动——不是 400 ms 延迟，基本感觉不到等待。
+3. 一旦检测到勾选，就在下一个 tick 立刻移动——基本感觉不到等待。
 4. 其他编辑一律不触发：打字、删行、粘贴、改文字、取消勾选，都不会移动。
 
-移动条件本身没变：
+移动条件：
 
 - 必须是 `- [ ]` 形式的顶层任务（`* [ ]`、`+ [ ]` 不识别）
 - 根复选框已勾选，**并且**它下面所有子任务也都勾选
@@ -150,7 +139,7 @@ SavingPot/obsidian-todo-done-mover-indent
 - [ ] 写高数作业
 ```
 
-3. 勾选它，几乎立刻就会移动到 `DoneList` 的最后一条列表项后面，缩进和格式与最后一条同级。
+3. 勾选它，任务会立刻移动到 `DoneList` 的最后一条列表项后面，缩进和格式与最后一条同级。
 
 ## 注意
 
@@ -170,10 +159,14 @@ npm run build
 
 构建产物是 `main.js`，入口是 `main.ts`。
 
-## License
+## 许可证
 
-MIT。原项目版权归 [DonnervS](https://github.com/DonnervS)；fork 修改归 SavingPot。详见 [LICENSE](LICENSE)。
+本项目以 **GNU General Public License v3.0 only** 发布，全文见 [LICENSE](LICENSE)。
+
+第三方代码的版权与许可声明见 [NOTICE](NOTICE)。
 
 ## English
 
-A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidian-todo-done-mover). Completed tasks are inserted after the latest list item in `DoneList`, inherit its indentation, and adopt its list format (numbered lists continue counting; `-` / `*` / `+` are kept). Auto mode fires only when you check a checkbox and moves the task immediately. Path filtering supports blacklist and whitelist modes. UI is available in Chinese, English and German.
+An Obsidian plugin that moves completed tasks into `DoneList` the moment their checkbox is checked. Moved tasks are inserted after the latest list item, inherit its indentation, and adopt its list format (numbered lists continue counting; `-` / `*` / `+` are kept). Path filtering supports blacklist and whitelist modes. UI is available in Chinese, English and German.
+
+Licensed under GPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

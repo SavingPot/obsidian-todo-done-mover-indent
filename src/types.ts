@@ -43,11 +43,27 @@ export interface MoveOptions {
 	today: string;
 }
 
+/** A single text replacement expressed in character offsets of the old text. */
+export interface TextEdit {
+	/** Character offset (inclusive) where the replacement starts. */
+	start: number;
+	/** Character offset (exclusive) where the replacement ends. */
+	end: number;
+	/** Replacement text. */
+	text: string;
+}
+
 export interface MoveResult {
 	/** The full document text after the move (unchanged if nothing moved). */
 	text: string;
 	/** Number of top-level task blocks that were moved. */
 	movedCount: number;
+	/**
+	 * Minimal edits that produce `text`. Hosting editors can apply these
+	 * instead of replacing the whole document, which keeps cursor and scroll
+	 * position stable. Absent when the Done heading had to be created.
+	 */
+	edits?: TextEdit[];
 }
 
 /** A contiguous run of lines: a task line plus all of its indented sub-lines. */

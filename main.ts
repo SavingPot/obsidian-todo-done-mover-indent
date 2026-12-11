@@ -204,9 +204,23 @@ export default class DoneMoverPlugin extends Plugin {
 		new Notice(this.strings.noticeAutoMoved(result.movedCount));
 	}
 
-	/** Writes the new text back and keeps the cursor at a sensible position. */
+	/**
+	 * Writes the new text back. When the mover reports minimal edits they are
+	 * applied as a transaction, so the editor keeps its cursor and scroll
+	 * position instead of being reset by a full-document replace.
+	 */
 	private applyResult(editor: Editor, result: MoveResult) {
 		if (result.movedCount === 0) return;
+		if (result.edits && result.edits.length > 0) {
+			editor.transaction({
+				changes: result.edits.map((edit) => ({
+					from: editor.offsetToPos(edit.start),
+					to: editor.offsetToPos(edit.end),
+					text: edit.text,
+				})),
+			});
+			return;
+		}
 		const cursor = editor.getCursor();
 		editor.setValue(result.text);
 		const line = Math.min(cursor.line, editor.lastLine());

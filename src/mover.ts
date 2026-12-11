@@ -1,6 +1,6 @@
 // Pure task-moving logic — no Obsidian imports, fully unit-testable.
 
-import { ListStyle, MoveOptions, MoveResult, TaskBlock } from "./types";
+import { ListStyle, MoveOptions, MoveResult, TaskBlock, TextEdit } from "./types";
 import {
 	TASK_RE,
 	blockEnd,
@@ -99,6 +99,16 @@ export function resolveListStyle(mode: ListStyle, lastLine: string): ResolvedSty
 	}
 }
 
+/** Applies offset-based edits to the original text. */
+function applyEdits(text: string, edits: TextEdit[]): string {
+	const sorted = [...edits].sort((a, b) => b.start - a.start);
+	let out = text;
+	for (const edit of sorted) {
+		out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+	}
+	return out;
+}
+
 /** Rewrites a task line as a plain DoneList entry using the resolved style. */
 function formatRootLine(line: string, indent: string, style: ResolvedStyle, number: number): string {
 	const m = line.match(TASK_RE);
@@ -149,6 +159,7 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 
 	const section = findDoneSection(lines, opts.doneHeading);
 	const result: string[] = [];
+	const edits: TextEdit[] = [];
 
 	const buildMoved = (targetIndent: string, anchorLine: string): string[] => {
 		const style = resolveListStyle(opts.listStyle, anchorLine);
@@ -169,6 +180,21 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 			if (!movedSet.has(i)) result.push(lines[i]);
 			if (i === insertAfter) result.push(...movedLines);
 		}
+
+		// Minimal edits (original coordinates) so hosting editors do not have
+		// to replace the whole document: delete each moved block, then insert
+		// the formatted lines right after the anchor line.
+		const lineStarts: number[] = [0];
+		for (let i = 0; i < lines.length; i++) {
+			lineStarts.push(lineStarts[i] + lines[i].length + eol.length);
+		}
+		const clamp = (n: number) => Math.min(n, text.length);
+		for (const b of blocks) {
+			edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
+		}
+		const insertPos = clamp(lineStarts[insertAfter] + lines[insertAfter].length);
+		edits.push({ start: insertPos, end: insertPos, text: eol + movedLines.join(eol) });
+		edits.sort((a, b) => a.start - b.start);
 	} else {
 		for (let i = 0; i < lines.length; i++) {
 			if (!movedSet.has(i)) result.push(lines[i]);
@@ -181,7 +207,11 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		result.push(...buildMoved("", ""));
 	}
 
-	return { text: result.join(eol), movedCount: blocks.length };
+	return {
+		text: section ? applyEdits(text, edits) : result.join(eol),
+		movedCount: blocks.length,
+		edits: section ? edits : undefined,
+	};
 }
 
 /** Moves every fully completed top-level task into the Done section. */

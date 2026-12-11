@@ -284,6 +284,14 @@ function resolveListStyle(mode, lastLine) {
       return { kind: "bullet", marker: "-" };
   }
 }
+function applyEdits(text, edits) {
+  const sorted = [...edits].sort((a, b) => b.start - a.start);
+  let out = text;
+  for (const edit of sorted) {
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  }
+  return out;
+}
 function formatRootLine(line, indent, style, number) {
   const m = line.match(TASK_RE);
   if (!m) return indent + line.trim();
@@ -323,6 +331,7 @@ function performMove(text, blocksToMove, opts) {
   });
   const section = findDoneSection(lines, opts.doneHeading);
   const result = [];
+  const edits = [];
   const buildMoved = (targetIndent, anchorLine) => {
     const style = resolveListStyle(opts.listStyle, anchorLine);
     let next = style.kind === "numbered" ? style.start : 0;
@@ -341,6 +350,17 @@ function performMove(text, blocksToMove, opts) {
       if (!movedSet.has(i)) result.push(lines[i]);
       if (i === insertAfter) result.push(...movedLines);
     }
+    const lineStarts = [0];
+    for (let i = 0; i < lines.length; i++) {
+      lineStarts.push(lineStarts[i] + lines[i].length + eol.length);
+    }
+    const clamp = (n) => Math.min(n, text.length);
+    for (const b of blocks) {
+      edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
+    }
+    const insertPos = clamp(lineStarts[insertAfter] + lines[insertAfter].length);
+    edits.push({ start: insertPos, end: insertPos, text: eol + movedLines.join(eol) });
+    edits.sort((a, b) => a.start - b.start);
   } else {
     for (let i = 0; i < lines.length; i++) {
       if (!movedSet.has(i)) result.push(lines[i]);
@@ -352,7 +372,11 @@ function performMove(text, blocksToMove, opts) {
     result.push("");
     result.push(...buildMoved("", ""));
   }
-  return { text: result.join(eol), movedCount: blocks.length };
+  return {
+    text: section ? applyEdits(text, edits) : result.join(eol),
+    movedCount: blocks.length,
+    edits: section ? edits : void 0
+  };
 }
 function moveCompletedTasks(text, opts) {
   const { lines } = splitLines(text);
@@ -643,9 +667,23 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     }
     new import_obsidian2.Notice(this.strings.noticeAutoMoved(result.movedCount));
   }
-  /** Writes the new text back and keeps the cursor at a sensible position. */
+  /**
+   * Writes the new text back. When the mover reports minimal edits they are
+   * applied as a transaction, so the editor keeps its cursor and scroll
+   * position instead of being reset by a full-document replace.
+   */
   applyResult(editor, result) {
     if (result.movedCount === 0) return;
+    if (result.edits && result.edits.length > 0) {
+      editor.transaction({
+        changes: result.edits.map((edit) => ({
+          from: editor.offsetToPos(edit.start),
+          to: editor.offsetToPos(edit.end),
+          text: edit.text
+        }))
+      });
+      return;
+    }
     const cursor = editor.getCursor();
     editor.setValue(result.text);
     const line = Math.min(cursor.line, editor.lastLine());
