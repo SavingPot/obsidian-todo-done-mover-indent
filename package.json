@@ -1,11 +1,12 @@
 {
 	"name": "obsidian-todo-done-mover-indent",
-	"version": "1.0.12",
+	"version": "1.1.0",
 	"description": "Obsidian plugin: move completed tasks into DoneList, matching the latest item's indentation.",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
-		"build": "node esbuild.config.mjs production"
+		"build": "node esbuild.config.mjs production",
+		"test": "node -e \"require('fs').mkdirSync('.tmp-test',{recursive:true})\" && node -e \"require('esbuild').buildSync({entryPoints:['tests/integration.test.ts'],outfile:'.tmp-test/integration.test.js',platform:'node',format:'cjs',bundle:true})\" && node .tmp-test/integration.test.js"
 	},
 	"keywords": [
 		"obsidian",

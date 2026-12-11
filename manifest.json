@@ -1,9 +1,9 @@
 {
 	"id": "todo-done-mover-indent",
 	"name": "To-Do to Done Mover (Indent)",
-	"version": "1.0.12",
+	"version": "1.1.0",
 	"minAppVersion": "1.0.0",
-	"description": "Move completed tasks into DoneList, matching the latest item's indentation and list format.",
+	"description": "Move completed tasks into DoneList, matching the latest item's indentation and list format. Can also copy tasks completed in DidaSync.",
 	"author": "SavingPot",
 	"authorUrl": "https://github.com/SavingPot",
 	"isDesktopOnly": false

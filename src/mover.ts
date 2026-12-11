@@ -1,6 +1,6 @@
 // Pure task-moving logic — no Obsidian imports, fully unit-testable.
 
-import { ListStyle, MoveOptions, MoveResult, TaskBlock, TextEdit } from "./types";
+import { ListStyle, MoveOptions, MoveResult, ResolvedStyle, TaskBlock, TextEdit } from "./types";
 import {
 	TASK_RE,
 	blockEnd,
@@ -11,6 +11,8 @@ import {
 	parseLines,
 	splitLines,
 	topLevelBlocks,
+	type DoneSection,
+	type EmptyListItem,
 } from "./taskParser";
 
 /** Detects an already-present "✅ YYYY-MM-DD" completion date. */
@@ -56,11 +58,6 @@ function inDoneSection(
 }
 
 /** Resolved marker used to write the moved task line. */
-type ResolvedStyle =
-	| { kind: "numbered"; delimiter: string; start: number }
-	| { kind: "bullet"; marker: string }
-	| { kind: "checkbox" };
-
 /**
  * Works out the marker to use. In "auto" mode it copies the last list item:
  * numbered lists continue their number, bullet lists keep their bullet, and
@@ -100,9 +97,39 @@ export function resolveListStyle(mode: ListStyle, lastLine: string): ResolvedSty
 	}
 }
 
+/**
+ * Where a new entry is appended inside the Done section: after the last list
+ * item, inheriting its indentation, marker and (for numbered lists) number.
+ * Shared by the auto-mover and the external-integration path so both place
+ * entries identically.
+ */
+export interface DoneAnchor {
+	insertAfter: number;
+	targetIndent: string;
+	emptyItem: EmptyListItem | null;
+	style: ResolvedStyle;
+}
+
+export function resolveDoneAnchor(lines: string[], section: DoneSection, listStyle: ListStyle): DoneAnchor {
+	const insertAfter = doneInsertIndex(lines, section);
+	const anchorLine = lines[insertAfter];
+	const targetIndent = anchorLine.match(/^\s*/)?.[0] ?? "";
+	const emptyItem = parseEmptyListItem(anchorLine);
+	const style = resolveListStyle(listStyle, anchorLine);
+	// An empty placeholder item (e.g. "2. ") is filled in place instead of
+	// pushing the list one line further.
+	if (
+		emptyItem?.kind === "numbered" &&
+		style.kind === "numbered" &&
+		emptyItem.number !== undefined
+	) {
+		style.start = emptyItem.number;
+	}
+	return { insertAfter, targetIndent, emptyItem, style };
+}
+
 /** Applies offset-based edits to the original text. */
-function applyEdits(text: string, edits: TextEdit[]): string {
-	const sorted = [...edits].sort((a, b) => b.start - a.start);
+function applyEdits(text: string, edits: TextEdit[]): string {const sorted = [...edits].sort((a, b) => b.start - a.start);
 	let out = text;
 	for (const edit of sorted) {
 		out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
@@ -173,24 +200,11 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 	};
 
 	if (section) {
-		const insertAfter = doneInsertIndex(lines, section);
-		const anchorLine = lines[insertAfter];
-		const targetIndent = anchorLine.match(/^\s*/)?.[0] ?? "";
-		const emptyItem = parseEmptyListItem(anchorLine);
-		const style = resolveListStyle(opts.listStyle, anchorLine);
-		// An empty placeholder item (e.g. "2. ") is filled in place instead of
-		// pushing the list one line further.
-		if (
-			emptyItem?.kind === "numbered" &&
-			style.kind === "numbered" &&
-			emptyItem.number !== undefined
-		) {
-			style.start = emptyItem.number;
-		}
-		const movedLines = buildMoved(targetIndent, style);
+		const anchor = resolveDoneAnchor(lines, section, opts.listStyle);
+		const movedLines = buildMoved(anchor.targetIndent, anchor.style);
 		for (let i = 0; i < lines.length; i++) {
 			if (!movedSet.has(i)) result.push(lines[i]);
-			if (i === insertAfter && !emptyItem) result.push(...movedLines);
+			if (i === anchor.insertAfter && !anchor.emptyItem) result.push(...movedLines);
 		}
 
 		// Minimal edits (original coordinates) so hosting editors do not have
@@ -204,9 +218,10 @@ function performMove(text: string, blocksToMove: TaskBlock[], opts: MoveOptions)
 		for (const b of blocks) {
 			edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
 		}
-		const lineEnd = clamp(lineStarts[insertAfter] + anchorLine.length);
-		if (emptyItem) {
-			edits.push({ start: lineStarts[insertAfter], end: lineEnd, text: movedLines.join(eol) });
+		const anchorLine = lines[anchor.insertAfter];
+		const lineEnd = clamp(lineStarts[anchor.insertAfter] + anchorLine.length);
+		if (anchor.emptyItem) {
+			edits.push({ start: lineStarts[anchor.insertAfter], end: lineEnd, text: movedLines.join(eol) });
 		} else {
 			edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });
 		}

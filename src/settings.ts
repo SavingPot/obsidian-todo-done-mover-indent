@@ -1,6 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type DoneMoverPlugin from "../main";
 import type { ListStyle, PathMode } from "./types";
+import { normalizeDayStartHour } from "./dates";
 
 export class DoneMoverSettingTab extends PluginSettingTab {
 	plugin: DoneMoverPlugin;
@@ -103,5 +104,30 @@ export class DoneMoverSettingTab extends PluginSettingTab {
 					});
 				text.inputEl.rows = 6;
 			});
+
+		new Setting(containerEl)
+			.setName(s.settingIntegrationName)
+			.setDesc(s.settingIntegrationDesc)
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.didaIntegration)
+					.onChange(async (value) => {
+						this.plugin.settings.didaIntegration = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(s.settingDayStartName)
+			.setDesc(s.settingDayStartDesc)
+			.addText((text) =>
+				text
+					.setPlaceholder("3")
+					.setValue(String(this.plugin.settings.dayStartHour))
+					.onChange(async (value) => {
+						this.plugin.settings.dayStartHour = normalizeDayStartHour(value);
+						await this.plugin.saveSettings();
+					})
+			);
 	}
 }

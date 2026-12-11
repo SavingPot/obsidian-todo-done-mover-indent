@@ -30,6 +30,17 @@ export interface Strings {
 	pathModeWhitelist: string;
 	settingPathsName: string;
 	settingPathsDesc: string;
+	settingIntegrationName: string;
+	settingIntegrationDesc: string;
+	settingDayStartName: string;
+	settingDayStartDesc: string;
+	confirmTitle: string;
+	confirmBody: (task: string, file: string) => string;
+	confirmYes: string;
+	confirmNo: string;
+	noticeInserted: (heading: string) => string;
+	noticeRemoved: (heading: string) => string;
+	noticeTargetMissing: string;
 }
 
 const en: Strings = {
@@ -69,6 +80,23 @@ const en: Strings = {
 		"One vault path per line. Blacklist mode skips these paths (including " +
 		"subfolders); whitelist mode only moves tasks inside them (an empty " +
 		"whitelist moves nothing). Manual commands still work.",
+	settingIntegrationName: "DidaSync integration",
+	settingIntegrationDesc:
+		"Copy tasks completed in DidaSync into the Done section, and remove " +
+		"them again when the task is un-completed.",
+	settingDayStartName: "Day start hour",
+	settingDayStartDesc:
+		"Times before this hour count as the previous day (0–23). 3 means " +
+		"anything before 03:00 belongs to yesterday's daily note.",
+	confirmTitle: "Copy completed task?",
+	confirmBody: (task, file) =>
+		`DidaSync reports "${task}" as completed, but the completion time is ` +
+		`unknown. Add it to the Done section of "${file}"?`,
+	confirmYes: "Add to DoneList",
+	confirmNo: "Skip",
+	noticeInserted: (heading) => `Added a completed task to "${heading}".`,
+	noticeRemoved: (heading) => `Removed a task from "${heading}".`,
+	noticeTargetMissing: "Could not find or create the target daily note.",
 };
 
 const zh: Strings = {
@@ -103,6 +131,21 @@ const zh: Strings = {
 		"每行一个 vault 路径。黑名单模式下这些路径（含子目录）不自动移动；" +
 		"白名单模式下只在这些路径里自动移动（白名单为空时不会自动移动）。" +
 		"手动命令仍然可用。",
+	settingIntegrationName: "DidaSync 联动",
+	settingIntegrationDesc:
+		"把在 DidaSync 里完成的任务复制到 Done 区；在 DidaSync 里取消完成时，" +
+		"再把对应条目删掉。",
+	settingDayStartName: "几点算第二天",
+	settingDayStartDesc:
+		"早于该小时的时间算作前一天（0–23）。默认 3，表示 03:00 之前都算昨天。",
+	confirmTitle: "复制这个已完成任务？",
+	confirmBody: (task, file) =>
+		`DidaSync 报告「${task}」已完成，但不知道完成时间。要写入「${file}」的 DoneList 吗？`,
+	confirmYes: "写入 DoneList",
+	confirmNo: "跳过",
+	noticeInserted: (heading) => `已向「${heading}」写入一条已完成任务。`,
+	noticeRemoved: (heading) => `已从「${heading}」删除任务。`,
+	noticeTargetMissing: "找不到、也无法创建目标日记。",
 };
 
 const de: Strings = {
@@ -142,6 +185,23 @@ const de: Strings = {
 		"Ein Vault-Pfad pro Zeile. Blacklist überspringt diese Pfade (inklusive " +
 		"Unterordner); Whitelist verschiebt nur innerhalb dieser Pfade (eine leere " +
 		"Whitelist verschiebt nichts). Manuelle Befehle funktionieren weiterhin.",
+	settingIntegrationName: "DidaSync-Integration",
+	settingIntegrationDesc:
+		"Kopiert in DidaSync erledigte Aufgaben in den Done-Bereich und entfernt " +
+		"sie wieder, wenn die Aufgabe zurückgesetzt wird.",
+	settingDayStartName: "Tagesbeginn (Stunde)",
+	settingDayStartDesc:
+		"Zeiten vor dieser Stunde zählen zum Vortag (0–23). 3 bedeutet: vor " +
+		"03:00 gehört alles zum gestrigen Tagesnotiz.",
+	confirmTitle: "Erledigte Aufgabe kopieren?",
+	confirmBody: (task, file) =>
+		`DidaSync meldet "${task}" als erledigt, aber der Erledigungszeitpunkt ist ` +
+		`unbekannt. In den Done-Bereich von "${file}" einfügen?`,
+	confirmYes: "In DoneList einfügen",
+	confirmNo: "Überspringen",
+	noticeInserted: (heading) => `Eine erledigte Aufgabe zu „${heading}" hinzugefügt.`,
+	noticeRemoved: (heading) => `Eine Aufgabe aus „${heading}" entfernt.`,
+	noticeTargetMissing: "Ziel-Tagesnotiz konnte nicht gefunden oder erstellt werden.",
 };
 
 const LANGUAGES: Record<Lang, Strings> = { en, zh, de };

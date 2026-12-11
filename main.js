@@ -22,7 +22,7 @@ __export(main_exports, {
   default: () => DoneMoverPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian2 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 
 // src/types.ts
 var DEFAULT_SETTINGS = {
@@ -31,11 +31,35 @@ var DEFAULT_SETTINGS = {
   appendCompletionDate: false,
   listStyle: "auto",
   pathMode: "blacklist",
-  paths: []
+  paths: [],
+  didaIntegration: true,
+  dayStartHour: 3,
+  didaIndex: {}
 };
 
 // src/settings.ts
 var import_obsidian = require("obsidian");
+
+// src/dates.ts
+function normalizeDayStartHour(value) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value != null ? value : ""), 10);
+  if (!Number.isFinite(n)) return 3;
+  return Math.max(0, Math.min(23, Math.trunc(n)));
+}
+function formatDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function toLogicalDate(date, dayStartHour) {
+  const hour = normalizeDayStartHour(dayStartHour);
+  const shifted = new Date(date.getTime());
+  if (shifted.getHours() < hour) shifted.setDate(shifted.getDate() - 1);
+  return formatDate(shifted);
+}
+
+// src/settings.ts
 var DoneMoverSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -85,6 +109,18 @@ var DoneMoverSettingTab = class extends import_obsidian.PluginSettingTab {
       });
       text.inputEl.rows = 6;
     });
+    new import_obsidian.Setting(containerEl).setName(s.settingIntegrationName).setDesc(s.settingIntegrationDesc).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.didaIntegration).onChange(async (value) => {
+        this.plugin.settings.didaIntegration = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName(s.settingDayStartName).setDesc(s.settingDayStartDesc).addText(
+      (text) => text.setPlaceholder("3").setValue(String(this.plugin.settings.dayStartHour)).onChange(async (value) => {
+        this.plugin.settings.dayStartHour = normalizeDayStartHour(value);
+        await this.plugin.saveSettings();
+      })
+    );
   }
 };
 
@@ -295,6 +331,18 @@ function resolveListStyle(mode, lastLine) {
       return { kind: "bullet", marker: "-" };
   }
 }
+function resolveDoneAnchor(lines, section, listStyle) {
+  var _a, _b;
+  const insertAfter = doneInsertIndex(lines, section);
+  const anchorLine = lines[insertAfter];
+  const targetIndent = (_b = (_a = anchorLine.match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
+  const emptyItem = parseEmptyListItem(anchorLine);
+  const style = resolveListStyle(listStyle, anchorLine);
+  if ((emptyItem == null ? void 0 : emptyItem.kind) === "numbered" && style.kind === "numbered" && emptyItem.number !== void 0) {
+    style.start = emptyItem.number;
+  }
+  return { insertAfter, targetIndent, emptyItem, style };
+}
 function applyEdits(text, edits) {
   const sorted = [...edits].sort((a, b) => b.start - a.start);
   let out = text;
@@ -327,7 +375,6 @@ function applyIndent(blockLines, indent, style, firstNumber) {
   });
 }
 function performMove(text, blocksToMove, opts) {
-  var _a, _b;
   if (blocksToMove.length === 0) return { text, movedCount: 0 };
   const { lines, eol } = splitLines(text);
   const blocks = [...blocksToMove].sort((a, b) => a.start - b.start);
@@ -353,18 +400,11 @@ function performMove(text, blocksToMove, opts) {
     return out;
   };
   if (section) {
-    const insertAfter = doneInsertIndex(lines, section);
-    const anchorLine = lines[insertAfter];
-    const targetIndent = (_b = (_a = anchorLine.match(/^\s*/)) == null ? void 0 : _a[0]) != null ? _b : "";
-    const emptyItem = parseEmptyListItem(anchorLine);
-    const style = resolveListStyle(opts.listStyle, anchorLine);
-    if ((emptyItem == null ? void 0 : emptyItem.kind) === "numbered" && style.kind === "numbered" && emptyItem.number !== void 0) {
-      style.start = emptyItem.number;
-    }
-    const movedLines = buildMoved(targetIndent, style);
+    const anchor = resolveDoneAnchor(lines, section, opts.listStyle);
+    const movedLines = buildMoved(anchor.targetIndent, anchor.style);
     for (let i = 0; i < lines.length; i++) {
       if (!movedSet.has(i)) result.push(lines[i]);
-      if (i === insertAfter && !emptyItem) result.push(...movedLines);
+      if (i === anchor.insertAfter && !anchor.emptyItem) result.push(...movedLines);
     }
     const lineStarts = [0];
     for (let i = 0; i < lines.length; i++) {
@@ -374,9 +414,10 @@ function performMove(text, blocksToMove, opts) {
     for (const b of blocks) {
       edits.push({ start: lineStarts[b.start], end: clamp(lineStarts[b.end + 1]), text: "" });
     }
-    const lineEnd = clamp(lineStarts[insertAfter] + anchorLine.length);
-    if (emptyItem) {
-      edits.push({ start: lineStarts[insertAfter], end: lineEnd, text: movedLines.join(eol) });
+    const anchorLine = lines[anchor.insertAfter];
+    const lineEnd = clamp(lineStarts[anchor.insertAfter] + anchorLine.length);
+    if (anchor.emptyItem) {
+      edits.push({ start: lineStarts[anchor.insertAfter], end: lineEnd, text: movedLines.join(eol) });
     } else {
       edits.push({ start: lineEnd, end: lineEnd, text: eol + movedLines.join(eol) });
     }
@@ -463,7 +504,18 @@ var en = {
   pathModeBlacklist: "Blacklist (skip these)",
   pathModeWhitelist: "Whitelist (only these)",
   settingPathsName: "Folders/files",
-  settingPathsDesc: "One vault path per line. Blacklist mode skips these paths (including subfolders); whitelist mode only moves tasks inside them (an empty whitelist moves nothing). Manual commands still work."
+  settingPathsDesc: "One vault path per line. Blacklist mode skips these paths (including subfolders); whitelist mode only moves tasks inside them (an empty whitelist moves nothing). Manual commands still work.",
+  settingIntegrationName: "DidaSync integration",
+  settingIntegrationDesc: "Copy tasks completed in DidaSync into the Done section, and remove them again when the task is un-completed.",
+  settingDayStartName: "Day start hour",
+  settingDayStartDesc: "Times before this hour count as the previous day (0–23). 3 means anything before 03:00 belongs to yesterday's daily note.",
+  confirmTitle: "Copy completed task?",
+  confirmBody: (task, file) => `DidaSync reports "${task}" as completed, but the completion time is unknown. Add it to the Done section of "${file}"?`,
+  confirmYes: "Add to DoneList",
+  confirmNo: "Skip",
+  noticeInserted: (heading) => `Added a completed task to "${heading}".`,
+  noticeRemoved: (heading) => `Removed a task from "${heading}".`,
+  noticeTargetMissing: "Could not find or create the target daily note."
 };
 var zh = {
   cmdMoveCompleted: "把已完成任务移动到 Done",
@@ -491,7 +543,18 @@ var zh = {
   pathModeBlacklist: "黑名单（跳过这些）",
   pathModeWhitelist: "白名单（只处理这些）",
   settingPathsName: "目录 / 文件",
-  settingPathsDesc: "每行一个 vault 路径。黑名单模式下这些路径（含子目录）不自动移动；白名单模式下只在这些路径里自动移动（白名单为空时不会自动移动）。手动命令仍然可用。"
+  settingPathsDesc: "每行一个 vault 路径。黑名单模式下这些路径（含子目录）不自动移动；白名单模式下只在这些路径里自动移动（白名单为空时不会自动移动）。手动命令仍然可用。",
+  settingIntegrationName: "DidaSync 联动",
+  settingIntegrationDesc: "把在 DidaSync 里完成的任务复制到 Done 区；在 DidaSync 里取消完成时，再把对应条目删掉。",
+  settingDayStartName: "几点算第二天",
+  settingDayStartDesc: "早于该小时的时间算作前一天（0–23）。默认 3，表示 03:00 之前都算昨天。",
+  confirmTitle: "复制这个已完成任务？",
+  confirmBody: (task, file) => `DidaSync 报告「${task}」已完成，但不知道完成时间。要写入「${file}」的 DoneList 吗？`,
+  confirmYes: "写入 DoneList",
+  confirmNo: "跳过",
+  noticeInserted: (heading) => `已向「${heading}」写入一条已完成任务。`,
+  noticeRemoved: (heading) => `已从「${heading}」删除任务。`,
+  noticeTargetMissing: "找不到、也无法创建目标日记。"
 };
 var de = {
   cmdMoveCompleted: "Erledigte Aufgaben nach Done verschieben",
@@ -519,17 +582,370 @@ var de = {
   pathModeBlacklist: "Blacklist (diese überspringen)",
   pathModeWhitelist: "Whitelist (nur diese)",
   settingPathsName: "Ordner/Dateien",
-  settingPathsDesc: "Ein Vault-Pfad pro Zeile. Blacklist überspringt diese Pfade (inklusive Unterordner); Whitelist verschiebt nur innerhalb dieser Pfade (eine leere Whitelist verschiebt nichts). Manuelle Befehle funktionieren weiterhin."
+  settingPathsDesc: "Ein Vault-Pfad pro Zeile. Blacklist überspringt diese Pfade (inklusive Unterordner); Whitelist verschiebt nur innerhalb dieser Pfade (eine leere Whitelist verschiebt nichts). Manuelle Befehle funktionieren weiterhin.",
+  settingIntegrationName: "DidaSync-Integration",
+  settingIntegrationDesc: "Kopiert in DidaSync erledigte Aufgaben in den Done-Bereich und entfernt sie wieder, wenn die Aufgabe zurückgesetzt wird.",
+  settingDayStartName: "Tagesbeginn (Stunde)",
+  settingDayStartDesc: "Zeiten vor dieser Stunde zählen zum Vortag (0–23). 3 bedeutet: vor 03:00 gehört alles zum gestrigen Tagesnotiz.",
+  confirmTitle: "Erledigte Aufgabe kopieren?",
+  confirmBody: (task, file) => `DidaSync meldet "${task}" als erledigt, aber der Erledigungszeitpunkt ist unbekannt. In den Done-Bereich von "${file}" einfügen?`,
+  confirmYes: "In DoneList einfügen",
+  confirmNo: "Überspringen",
+  noticeInserted: (heading) => `Eine erledigte Aufgabe zu „${heading}" hinzugefügt.`,
+  noticeRemoved: (heading) => `Eine Aufgabe aus „${heading}" entfernt.`,
+  noticeTargetMissing: "Ziel-Tagesnotiz konnte nicht gefunden oder erstellt werden."
 };
 var LANGUAGES = { en, zh, de };
 function getStrings(lang) {
   return LANGUAGES[lang];
 }
 
+// src/render.ts
+var DESC_PREFIX = "介绍：";
+function bulletFor(style) {
+  return style.kind === "bullet" ? style.marker : "-";
+}
+function renderCompletedEntry(node, opts) {
+  const lines = [];
+  const indentUnit = opts.indentUnit || "    ";
+  const taskLine = (n, level, number) => {
+    const indent = indentUnit.repeat(level);
+    const title = level === 0 && opts.titlePrefix ? opts.titlePrefix + n.title : n.title;
+    let line;
+    switch (opts.style.kind) {
+      case "numbered":
+        line = `${indent}${number}${opts.style.delimiter} ${title}`;
+        break;
+      case "bullet":
+        line = `${indent}${opts.style.marker} ${title}`;
+        break;
+      default:
+        line = `${indent}- [${n.completed ? "x" : " "}] ${title}`;
+    }
+    if (opts.appendDate && opts.style.kind === "checkbox" && n.completed) {
+      line += ` ✅ ${opts.today}`;
+    }
+    return line;
+  };
+  const descLine = (n, level, number) => {
+    const indent = indentUnit.repeat(level);
+    const text = `${DESC_PREFIX}${n.desc}`;
+    switch (opts.style.kind) {
+      case "numbered":
+        return `${indent}${number}${opts.style.delimiter} ${text}`;
+      case "bullet":
+        return `${indent}${opts.style.marker} ${text}`;
+      default:
+        return `${indent}${bulletFor(opts.style)} ${text}`;
+    }
+  };
+  const renderChildren = (n, level) => {
+    var _a;
+    let counter = 1;
+    if (n.desc && n.desc.trim()) {
+      lines.push(descLine(n, level, counter));
+      counter++;
+    }
+    for (const child of (_a = n.children) != null ? _a : []) {
+      lines.push(taskLine(child, level, counter));
+      renderChildren(child, level + 1);
+      counter++;
+    }
+  };
+  lines.push(taskLine(node, 0, opts.style.kind === "numbered" ? opts.style.start : 0));
+  renderChildren(node, 1);
+  return lines;
+}
+
+// src/integration.ts
+var MAX_TITLE_LENGTH = 500;
+var MAX_DESC_LENGTH = 1e3;
+var MAX_DEPTH = 8;
+var MAX_NODES = 1e3;
+var DIDASYNC_TASK_COMPLETED_EVENT = "dida-sync:task-completed";
+var DIDASYNC_TASK_UNCOMPLETED_EVENT = "dida-sync:task-uncompleted";
+var DIDASYNC_ENTRY_PREFIX = "【Dida】";
+function markerFor(didaId) {
+  return `<!-- dida:${didaId} -->`;
+}
+function containsMarker(text, marker) {
+  return text.includes(marker);
+}
+function applyEdits2(text, edits) {
+  const sorted = [...edits].sort((a, b) => b.start - a.start);
+  let out = text;
+  for (const edit of sorted) {
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  }
+  return out;
+}
+function lineStartsOf(lines, eolLength) {
+  const starts = [0];
+  for (let i = 0; i < lines.length; i++) {
+    starts.push(starts[i] + lines[i].length + eolLength);
+  }
+  return starts;
+}
+function sanitizeText(value, maxLength) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength).replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function sanitizeNode(raw, depth, budget) {
+  if (!raw || typeof raw !== "object" || depth > MAX_DEPTH || budget.count <= 0) return null;
+  const source = raw;
+  const title = sanitizeText(source.title, MAX_TITLE_LENGTH);
+  if (!title) return null;
+  budget.count--;
+  const node = { title, completed: source.completed === true };
+  const desc = sanitizeText(source.desc, MAX_DESC_LENGTH);
+  if (desc) node.desc = desc;
+  if (Array.isArray(source.children)) {
+    const children = [];
+    for (const child of source.children) {
+      const normalized = sanitizeNode(child, depth + 1, budget);
+      if (normalized) children.push(normalized);
+    }
+    if (children.length > 0) node.children = children;
+  }
+  return node;
+}
+function validateCompletedEvent(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const source = payload;
+  if (source.version !== 1) return null;
+  const didaId = typeof source.didaId === "string" ? source.didaId.trim() : "";
+  if (!didaId || !/^[A-Za-z0-9._-]+$/.test(didaId)) return null;
+  const task = sanitizeNode(source.task, 0, { count: MAX_NODES });
+  if (!task) return null;
+  const completedTime = typeof source.completedTime === "string" && !Number.isNaN(new Date(source.completedTime).getTime()) ? source.completedTime : void 0;
+  return {
+    version: 1,
+    origin: source.origin === "remote" ? "remote" : "local",
+    didaId,
+    completedTime,
+    completionTimeKnown: source.completionTimeKnown !== false,
+    task
+  };
+}
+function validateUncompletedEvent(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const source = payload;
+  if (source.version !== 1) return null;
+  const didaId = typeof source.didaId === "string" ? source.didaId.trim() : "";
+  if (!didaId || !/^[A-Za-z0-9._-]+$/.test(didaId)) return null;
+  return { version: 1, didaId };
+}
+function detectIndentUnit(lines) {
+  for (const line of lines) {
+    if (/^\t+\S/.test(line)) return "	";
+  }
+  for (const line of lines) {
+    const m = line.match(/^( +)\S/);
+    if (m) {
+      const width = m[1].length;
+      if (width % 4 === 0) return "    ";
+      if (width % 2 === 0) return "  ";
+      return " ".repeat(Math.min(width, 4));
+    }
+  }
+  return "    ";
+}
+function insertCompletedEntry(text, node, opts) {
+  const { lines, eol } = splitLines(text);
+  const indentUnit = opts.indentUnit || detectIndentUnit(lines);
+  const section = findDoneSection(lines, opts.doneHeading);
+  if (!section) {
+    const style = resolveListStyle(opts.listStyle, "");
+    const entryLines2 = renderCompletedEntry(node, {
+      style,
+      indentUnit,
+      appendDate: opts.appendDate,
+      today: opts.today,
+      titlePrefix: DIDASYNC_ENTRY_PREFIX
+    });
+    if (opts.marker) entryLines2[0] = `${entryLines2[0]} ${opts.marker}`;
+    const blocks = ["### " + opts.doneHeading.trim(), "", ...entryLines2];
+    const suffix = (text.endsWith(eol) ? "" : eol) + eol + blocks.join(eol);
+    return {
+      text: text + suffix,
+      inserted: true,
+      edits: [{ start: text.length, end: text.length, text: suffix }]
+    };
+  }
+  const anchor = resolveDoneAnchor(lines, section, opts.listStyle);
+  const entryLines = renderCompletedEntry(node, {
+    style: anchor.style,
+    indentUnit,
+    appendDate: opts.appendDate,
+    today: opts.today,
+    titlePrefix: DIDASYNC_ENTRY_PREFIX
+  }).map((line) => line.trim() === "" ? line : anchor.targetIndent + line);
+  if (opts.marker) entryLines[0] = `${entryLines[0]} ${opts.marker}`;
+  const starts = lineStartsOf(lines, eol.length);
+  const clamp = (n) => Math.min(n, text.length);
+  const anchorLine = lines[anchor.insertAfter];
+  const lineEnd = clamp(starts[anchor.insertAfter] + anchorLine.length);
+  const edits = anchor.emptyItem ? [{ start: starts[anchor.insertAfter], end: lineEnd, text: entryLines.join(eol) }] : [{ start: lineEnd, end: lineEnd, text: eol + entryLines.join(eol) }];
+  return { text: applyEdits2(text, edits), inserted: true, edits };
+}
+function removeCompletedEntry(text, marker) {
+  const { lines, eol } = splitLines(text);
+  const removeIndices = /* @__PURE__ */ new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes(marker)) continue;
+    const end = blockEnd(lines, i);
+    for (let j = i; j <= end; j++) removeIndices.add(j);
+  }
+  if (removeIndices.size === 0) return { text, removed: false };
+  const sorted = [...removeIndices].sort((a, b) => a - b);
+  const runs = [];
+  let start = sorted[0];
+  let previous = sorted[0];
+  for (let k = 1; k < sorted.length; k++) {
+    const index = sorted[k];
+    if (index === previous + 1) {
+      previous = index;
+      continue;
+    }
+    runs.push([start, previous]);
+    start = index;
+    previous = index;
+  }
+  runs.push([start, previous]);
+  const starts = lineStartsOf(lines, eol.length);
+  const clamp = (n) => Math.min(n, text.length);
+  const edits = runs.map(([from, to]) => ({
+    start: starts[from],
+    end: clamp(starts[to + 1]),
+    text: ""
+  }));
+  return { text: applyEdits2(text, edits), removed: true, edits };
+}
+
+// src/target.ts
+var import_obsidian2 = require("obsidian");
+function getDailyNotesInstance(app) {
+  var _a, _b, _c, _d;
+  const internal = app.internalPlugins;
+  if (!internal) return null;
+  const wrapper = (_c = (_a = internal.getPluginById) == null ? void 0 : _a.call(internal, "daily-notes")) != null ? _c : (_b = internal.plugins) == null ? void 0 : _b["daily-notes"];
+  if (!wrapper || wrapper.enabled === false) return null;
+  return (_d = wrapper.instance) != null ? _d : null;
+}
+function getPeriodicNotesPlugin(app) {
+  var _a, _b, _c;
+  return (_c = (_b = (_a = app.plugins) == null ? void 0 : _a.getPlugin) == null ? void 0 : _b.call(_a, "periodic-notes")) != null ? _c : null;
+}
+function getActiveMarkdownFile(app) {
+  const file = app.workspace.getActiveFile();
+  return file && file.extension === "md" ? file : null;
+}
+function findMarkdownView(app, file) {
+  var _a;
+  for (const leaf of app.workspace.getLeavesOfType("markdown")) {
+    const view = leaf.view;
+    if (((_a = view == null ? void 0 : view.file) == null ? void 0 : _a.path) === file.path) return view;
+  }
+  return null;
+}
+function previewDailyNotePath(app, dateStr) {
+  var _a;
+  const instance = getDailyNotesInstance(app);
+  if (instance == null ? void 0 : instance.getDailyNoteSettings) {
+    try {
+      const cfg = instance.getDailyNoteSettings();
+      const folder = ((_a = cfg.folder) != null ? _a : "").replace(/^\/+|\/+$/g, "");
+      const format = cfg.format || "YYYY-MM-DD";
+      const name = (0, import_obsidian2.moment)(dateStr, "YYYY-MM-DD").format(format);
+      return (folder ? folder + "/" : "") + name + ".md";
+    } catch (_error) {
+    }
+  }
+  return null;
+}
+async function getOrCreateDailyNote(app, dateStr) {
+  var _a, _b, _c, _d, _e;
+  const target = (0, import_obsidian2.moment)(dateStr, "YYYY-MM-DD");
+  const instance = getDailyNotesInstance(app);
+  if (instance) {
+    try {
+      const existing = (_b = instance.getDailyNote) == null ? void 0 : _b.call(instance, target, (_a = instance.getAllDailyNotes) == null ? void 0 : _a.call(instance));
+      if (existing instanceof import_obsidian2.TFile) return existing;
+    } catch (_error) {
+    }
+    try {
+      const created = await ((_c = instance.createDailyNote) == null ? void 0 : _c.call(instance, target));
+      if (created instanceof import_obsidian2.TFile) return created;
+    } catch (_error) {
+    }
+  }
+  const periodic = getPeriodicNotesPlugin(app);
+  if (periodic) {
+    try {
+      const existing = (_d = periodic.getPeriodicNote) == null ? void 0 : _d.call(periodic, "daily", target);
+      if (existing instanceof import_obsidian2.TFile) return existing;
+    } catch (_error) {
+    }
+    try {
+      const created = await ((_e = periodic.createPeriodicNote) == null ? void 0 : _e.call(periodic, "daily", target));
+      if (created instanceof import_obsidian2.TFile) return created;
+    } catch (_error) {
+    }
+  }
+  const path = previewDailyNotePath(app, dateStr);
+  if (path) {
+    const file = app.vault.getAbstractFileByPath(path);
+    if (file instanceof import_obsidian2.TFile) return file;
+  }
+  return null;
+}
+
+// src/confirmModal.ts
+var import_obsidian3 = require("obsidian");
+function confirmInsert(app, strings, taskTitle, filePath) {
+  return new Promise((resolve) => {
+    new ConfirmInsertModal(app, strings, taskTitle, filePath, resolve).open();
+  });
+}
+var ConfirmInsertModal = class extends import_obsidian3.Modal {
+  constructor(app, strings, taskTitle, filePath, resolve) {
+    super(app);
+    this.strings = strings;
+    this.taskTitle = taskTitle;
+    this.filePath = filePath;
+    this.resolve = resolve;
+    this.settled = false;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.createEl("h3", { text: this.strings.confirmTitle });
+    contentEl.createEl("p", { text: this.strings.confirmBody(this.taskTitle, this.filePath) });
+    const footer = contentEl.createDiv({ cls: "modal-button-container" });
+    const yes = footer.createEl("button", { cls: "mod-cta", text: this.strings.confirmYes });
+    yes.onclick = () => this.finish(true);
+    const no = footer.createEl("button", { text: this.strings.confirmNo });
+    no.onclick = () => this.finish(false);
+  }
+  onClose() {
+    this.contentEl.empty();
+    if (!this.settled) {
+      this.settled = true;
+      this.resolve(false);
+    }
+  }
+  finish(value) {
+    if (!this.settled) {
+      this.settled = true;
+      this.resolve(value);
+    }
+    this.close();
+  }
+};
+
 // main.ts
 var SNAPSHOT_LIMIT = 20;
 function detectLang() {
-  const locale = (import_obsidian2.moment.locale() || "en").toLowerCase();
+  const locale = (import_obsidian4.moment.locale() || "en").toLowerCase();
   if (locale.startsWith("zh")) return "zh";
   return locale.startsWith("de") ? "de" : "en";
 }
@@ -538,7 +954,22 @@ function formatToday() {
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
-var DoneMoverPlugin = class extends import_obsidian2.Plugin {
+function mapOffset(offset, edits) {
+  let delta = 0;
+  for (const edit of edits) {
+    const removedLength = edit.end - edit.start;
+    const insertedLength = edit.text.length;
+    if (edit.start === edit.end) {
+      if (offset >= edit.end) delta += insertedLength;
+    } else if (offset >= edit.end) {
+      delta += insertedLength - removedLength;
+    } else if (offset > edit.start) {
+      delta += edit.start - offset;
+    }
+  }
+  return Math.max(0, offset + delta);
+}
+var DoneMoverPlugin = class extends import_obsidian4.Plugin {
   constructor() {
     super(...arguments);
     /** Localized UI strings, resolved once at load time. */
@@ -583,6 +1014,16 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     this.app.workspace.onLayoutReady(() => this.seedSnapshot());
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.seedSnapshot()));
     this.registerEvent(this.app.workspace.on("file-open", () => this.seedSnapshot()));
+    this.registerEvent(
+      this.app.workspace.on(DIDASYNC_TASK_COMPLETED_EVENT, (payload) => {
+        void this.handleCompletedBroadcast(payload);
+      })
+    );
+    this.registerEvent(
+      this.app.workspace.on(DIDASYNC_TASK_UNCOMPLETED_EVENT, (payload) => {
+        void this.handleUncompletedBroadcast(payload);
+      })
+    );
   }
   onunload() {
     if (this.autoTimer !== null) window.clearTimeout(this.autoTimer);
@@ -597,6 +1038,10 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
       this.settings.pathMode = "blacklist";
     }
     delete this.settings.excludedPaths;
+    this.settings.dayStartHour = normalizeDayStartHour(this.settings.dayStartHour);
+    if (!this.settings.didaIndex || typeof this.settings.didaIndex !== "object" || Array.isArray(this.settings.didaIndex)) {
+      this.settings.didaIndex = {};
+    }
   }
   async saveSettings() {
     await this.saveData(this.settings);
@@ -612,7 +1057,7 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
   runMoveCompleted(editor) {
     const result = moveCompletedTasks(editor.getValue(), this.moveOptions());
     this.applyResult(editor, result);
-    new import_obsidian2.Notice(
+    new import_obsidian4.Notice(
       result.movedCount > 0 ? this.strings.noticeMoved(result.movedCount, this.settings.doneHeading) : this.strings.noticeNoCompleted
     );
   }
@@ -624,7 +1069,7 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
       selection: { startLine, endLine }
     });
     this.applyResult(editor, result);
-    new import_obsidian2.Notice(
+    new import_obsidian4.Notice(
       result.movedCount > 0 ? this.strings.noticeMoved(result.movedCount, this.settings.doneHeading) : this.strings.noticeNoSelection
     );
   }
@@ -642,7 +1087,7 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
   /** Records the current content of the active editor as a baseline. */
   seedSnapshot() {
     var _a;
-    const view = this.app.workspace.getActiveViewOfType(import_obsidian2.MarkdownView);
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
     const path = (_a = view == null ? void 0 : view.file) == null ? void 0 : _a.path;
     if (view && path) this.remember(path, view.editor.getValue());
   }
@@ -685,7 +1130,7 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     } finally {
       this.moving = false;
     }
-    new import_obsidian2.Notice(this.strings.noticeAutoMoved(result.movedCount));
+    new import_obsidian4.Notice(this.strings.noticeAutoMoved(result.movedCount));
   }
   /**
    * Writes the new text back. When the mover reports minimal edits they are
@@ -709,5 +1154,141 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     const line = Math.min(cursor.line, editor.lastLine());
     const ch = Math.min(cursor.ch, editor.getLine(line).length);
     editor.setCursor({ line, ch });
+  }
+  // ── DidaSync integration ──────────────────────────────────────────────────
+  /** Handles a "task completed" broadcast from DidaSync. */
+  async handleCompletedBroadcast(payload) {
+    if (!this.settings.didaIntegration) return;
+    const event = validateCompletedEvent(payload);
+    if (!event) return;
+    try {
+      await this.writeCompletedEntry(event);
+    } catch (error) {
+      console.warn("[todo-done-mover] failed to write a completed task", error);
+    }
+  }
+  /** Handles a "task un-completed" broadcast from DidaSync (removes the entry). */
+  async handleUncompletedBroadcast(payload) {
+    if (!this.settings.didaIntegration) return;
+    const event = validateUncompletedEvent(payload);
+    if (!event) return;
+    const path = this.settings.didaIndex[event.didaId];
+    if (!path) return;
+    try {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file instanceof import_obsidian4.TFile) {
+        const marker = markerFor(event.didaId);
+        const removed = await this.applyFileChange(file, (text) => {
+          const result = removeCompletedEntry(text, marker);
+          return result.removed ? { text: result.text, edits: result.edits, changed: true } : { text, changed: false };
+        });
+        if (removed) new import_obsidian4.Notice(this.strings.noticeRemoved(this.settings.doneHeading));
+      }
+    } catch (error) {
+      console.warn("[todo-done-mover] failed to remove a task", error);
+    } finally {
+      delete this.settings.didaIndex[event.didaId];
+      await this.saveSettings();
+    }
+  }
+  /** Resolves the target note and inserts a completed task entry. */
+  async writeCompletedEntry(event) {
+    var _a;
+    const dayStart = normalizeDayStartHour(this.settings.dayStartHour);
+    const logicalToday = toLogicalDate(/* @__PURE__ */ new Date(), dayStart);
+    const completedDate = event.completedTime ? toLogicalDate(new Date(event.completedTime), dayStart) : logicalToday;
+    let target = event.origin === "local" ? getActiveMarkdownFile(this.app) : null;
+    if (!target) {
+      if (!event.completionTimeKnown) {
+        const preview = (_a = previewDailyNotePath(this.app, logicalToday)) != null ? _a : logicalToday;
+        const confirmed = await confirmInsert(this.app, this.strings, event.task.title, preview);
+        if (!confirmed) return;
+        target = await getOrCreateDailyNote(this.app, logicalToday);
+      } else {
+        target = await getOrCreateDailyNote(this.app, completedDate);
+      }
+    }
+    if (!target) {
+      new import_obsidian4.Notice(this.strings.noticeTargetMissing);
+      return;
+    }
+    const marker = markerFor(event.didaId);
+    const options = {
+      doneHeading: this.settings.doneHeading,
+      listStyle: this.settings.listStyle,
+      appendDate: this.settings.appendCompletionDate,
+      today: completedDate,
+      marker
+    };
+    const inserted = await this.applyFileChange(target, (text) => {
+      if (containsMarker(text, marker)) return { text, changed: false };
+      const result = insertCompletedEntry(text, event.task, options);
+      return result.inserted ? { text: result.text, edits: result.edits, changed: true } : { text, changed: false };
+    });
+    if (!inserted) return;
+    this.settings.didaIndex[event.didaId] = target.path;
+    await this.saveSettings();
+    new import_obsidian4.Notice(this.strings.noticeInserted(this.settings.doneHeading));
+  }
+  /**
+   * Applies a text transform to a note. An open editor is patched with minimal
+   * edits (so the view stays put); otherwise the file is changed through the
+   * vault, which does not touch any editor.
+   */
+  async applyFileChange(file, transform) {
+    const view = findMarkdownView(this.app, file);
+    const canUseEditor = view && view.editor && (typeof view.getMode !== "function" || view.getMode() !== "preview");
+    if (canUseEditor && view) {
+      const outcome2 = transform(view.editor.getValue());
+      if (!outcome2.changed) return false;
+      this.moving = true;
+      try {
+        if (outcome2.edits && outcome2.edits.length > 0) {
+          const editor = view.editor;
+          const edits = outcome2.edits;
+          const scroll = editor.getScrollInfo();
+          const selections = editor.listSelections().map((selection) => ({
+            from: editor.posToOffset(selection.anchor),
+            to: editor.posToOffset(selection.head)
+          }));
+          editor.transaction({
+            changes: edits.map((edit) => ({
+              from: editor.offsetToPos(edit.start),
+              to: editor.offsetToPos(edit.end),
+              text: edit.text
+            }))
+          });
+          const ranges = selections.map((selection) => ({
+            anchor: editor.offsetToPos(mapOffset(selection.from, edits)),
+            head: editor.offsetToPos(mapOffset(selection.to, edits))
+          }));
+          if (ranges.length > 0) editor.setSelections(ranges);
+          editor.scrollTo(scroll.left, scroll.top);
+        } else {
+          view.editor.setValue(outcome2.text);
+        }
+      } finally {
+        this.moving = false;
+      }
+      this.remember(file.path, view.editor.getValue());
+      return true;
+    }
+    let changed = false;
+    if (typeof this.app.vault.process === "function") {
+      await this.app.vault.process(file, (text2) => {
+        const outcome2 = transform(text2);
+        if (!outcome2.changed) return text2;
+        changed = true;
+        return outcome2.text;
+      });
+      return changed;
+    }
+    const text = await this.app.vault.read(file);
+    const outcome = transform(text);
+    if (outcome.changed) {
+      await this.app.vault.modify(file, outcome.text);
+      changed = true;
+    }
+    return changed;
   }
 };

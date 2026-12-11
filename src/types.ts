@@ -9,6 +9,40 @@ export type ListStyle = "auto" | "numbered" | "dash" | "star" | "plus" | "checkb
 /** How the path list is interpreted. */
 export type PathMode = "blacklist" | "whitelist";
 
+/** Resolved marker used to write moved/inserted task lines. */
+export type ResolvedStyle =
+	| { kind: "numbered"; delimiter: string; start: number }
+	| { kind: "bullet"; marker: string }
+	| { kind: "checkbox" };
+
+/** A completed task tree coming from an external source (e.g. DidaSync). */
+export interface CompletedTaskNode {
+	title: string;
+	/** Introduction; rendered as its own child line ("介绍：…"). */
+	desc?: string;
+	completed: boolean;
+	children?: CompletedTaskNode[];
+}
+
+/** Event published by DidaSync when a task is completed. */
+export interface DidaTaskCompletedEvent {
+	version: 1;
+	origin: "local" | "remote";
+	/** Stable id used for de-duplication and later removal. */
+	didaId: string;
+	/** ISO completion time (present for local, and for remote when the API returned it). */
+	completedTime?: string;
+	/** For remote events: whether the completion time is authoritative. */
+	completionTimeKnown: boolean;
+	task: CompletedTaskNode;
+}
+
+/** Event published by DidaSync when a task is un-completed. */
+export interface DidaTaskUncompletedEvent {
+	version: 1;
+	didaId: string;
+}
+
 export interface DoneMoverSettings {
 	/** When on, fully completed tasks are moved automatically shortly after being checked. */
 	autoMode: boolean;
@@ -22,6 +56,12 @@ export interface DoneMoverSettings {
 	pathMode: PathMode;
 	/** Vault paths (folders or files) used by the blacklist/whitelist. */
 	paths: string[];
+	/** When on, completed tasks broadcast by DidaSync are copied into the Done section. */
+	didaIntegration: boolean;
+	/** Hour (0–23) at which a new day starts. 3 means times before 03:00 count as yesterday. */
+	dayStartHour: number;
+	/** didaId → vault path of the note the entry was written to (for later removal). */
+	didaIndex: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: DoneMoverSettings = {
@@ -31,6 +71,9 @@ export const DEFAULT_SETTINGS: DoneMoverSettings = {
 	listStyle: "auto",
 	pathMode: "blacklist",
 	paths: [],
+	didaIntegration: true,
+	dayStartHour: 3,
+	didaIndex: {},
 };
 
 /** Options consumed by the pure mover functions. */

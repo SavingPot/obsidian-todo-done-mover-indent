@@ -110,6 +110,8 @@ SavingPot/obsidian-todo-done-mover-indent
 | 任务格式 | `Auto` / `Numbered` / `Dash` / `Star` / `Plus` / `Keep checkbox` | `Auto` |
 | 路径过滤模式 | `Blacklist`（跳过列表路径）或 `Whitelist`（只在列表路径生效） | `Blacklist` |
 | 目录 / 文件 | 每行一个 vault 路径，供上面的黑/白名单使用 | 空 |
+| DidaSync 联动 | 把在 DidaSync 里完成的任务复制到 Done 区；取消完成时删除对应条目 | 开 |
+| 几点算第二天 | 早于该小时算作前一天（0–23），决定写进哪天的日记与 `✅` 日期 | `3` |
 
 ### 任务格式
 
@@ -123,6 +125,20 @@ SavingPot/obsidian-todo-done-mover-indent
 - **Blacklist**：列出的路径（含子目录）不自动移动，其余照常
 - **Whitelist**：只在这些路径（含子目录）里自动移动；列表为空时不会自动移动
 - 只影响自动模式；手动命令（命令面板 / 右键菜单）始终可用
+
+## DidaSync 联动
+
+开启「DidaSync 联动」（默认开）后，在 DidaSync（滴答清单同步插件）里勾选完成的任务会被复制一份到 Done 区。没安装 DidaSync 也不会报错，只是不会触发。
+
+- **写到哪里**：有打开的笔记就写进当前笔记；否则写进当天日记（不存在时按核心日记插件「打开今天的日记」的规则创建）
+- **来源标记**：迁移过来的**根任务标题**会加上 `【Dida】` 前缀，方便识别与计番茄积分；子任务和介绍行不加
+- **几点算第二天**：默认 3，凌晨 1 点完成的任务会记到前一天的日记，`✅` 日期同理
+- **介绍**：任务有介绍时，先写一行 `介绍：…`，再写子任务
+- **子任务**：可多层，缩进逐级递进；Done 区是 `- [ ]` 勾选框格式时保留完成状态，否则一律按普通列表项写入
+- **取消完成**：在 DidaSync 里取消完成，会删掉之前写入的整块条目
+- **远端完成**（在滴答里完成）：知道完成时间且在 24 小时内，自动写入完成当天的日记；不知道完成时间时弹窗询问是否写入
+
+联动只改动 Done 区那一小段（最小编辑），不会重写整篇笔记，也不会移动视角。
 
 ## 使用
 
@@ -157,6 +173,7 @@ SavingPot/obsidian-todo-done-mover-indent
 ```bash
 npm install
 npm run build
+npm test
 ```
 
 构建产物是 `main.js`，入口是 `main.ts`。
@@ -169,6 +186,6 @@ npm run build
 
 ## English
 
-An Obsidian plugin that moves completed tasks into `DoneList` the moment their checkbox is checked. Moved tasks are inserted after the latest list item, inherit its indentation, and adopt its list format (numbered lists continue counting; `-` / `*` / `+` are kept). Path filtering supports blacklist and whitelist modes. UI is available in Chinese, English and German.
+An Obsidian plugin that moves completed tasks into `DoneList` the moment their checkbox is checked. Moved tasks are inserted after the latest list item, inherit its indentation, and adopt its list format (numbered lists continue counting; `-` / `*` / `+` are kept). Path filtering supports blacklist and whitelist modes. It can also copy tasks completed in DidaSync into the Done section (with their introduction and sub-tasks) and remove them again when un-completed. UI is available in Chinese, English and German.
 
 Licensed under GPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

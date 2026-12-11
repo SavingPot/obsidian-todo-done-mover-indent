@@ -1,10 +1,15 @@
-import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, moment } from "obsidian";
-import { DEFAULT_SETTINGS, DoneMoverSettings, MoveOptions, MoveResult } from "./src/types";
+import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, TFile, moment } from "obsidian";
+import { DEFAULT_SETTINGS, DidaTaskCompletedEvent, DidaTaskUncompletedEvent, DoneMoverSettings, MoveOptions, MoveResult, TextEdit } from "./src/types";
 import { DoneMoverSettingTab } from "./src/settings";
 import { moveCompletedTasks, moveSelectedTasks } from "./src/mover";
 import { hasNewlyCheckedTask } from "./src/taskParser";
 import { isPathAllowed } from "./src/exclusions";
 import { Lang, Strings, getStrings } from "./src/i18n";
+import { containsMarker, insertCompletedEntry, markerFor, removeCompletedEntry, validateCompletedEvent, validateUncompletedEvent } from "./src/integration";
+import { DIDASYNC_TASK_COMPLETED_EVENT, DIDASYNC_TASK_UNCOMPLETED_EVENT } from "./src/integration";
+import { normalizeDayStartHour, toLogicalDate } from "./src/dates";
+import { findMarkdownView, getActiveMarkdownFile, getOrCreateDailyNote, previewDailyNotePath } from "./src/target";
+import { confirmInsert } from "./src/confirmModal";
 
 /** How many note snapshots are kept for change detection. */
 const SNAPSHOT_LIMIT = 20;
@@ -24,6 +29,26 @@ function formatToday(): string {
 	const d = new Date();
 	const pad = (n: number) => String(n).padStart(2, "0");
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Maps a character offset of the original text to its offset after the given
+ * edits, so the cursor can be kept on the same piece of content.
+ */
+function mapOffset(offset: number, edits: TextEdit[]): number {
+	let delta = 0;
+	for (const edit of edits) {
+		const removedLength = edit.end - edit.start;
+		const insertedLength = edit.text.length;
+		if (edit.start === edit.end) {
+			if (offset >= edit.end) delta += insertedLength;
+		} else if (offset >= edit.end) {
+			delta += insertedLength - removedLength;
+		} else if (offset > edit.start) {
+			delta += edit.start - offset;
+		}
+	}
+	return Math.max(0, offset + delta);
 }
 
 export default class DoneMoverPlugin extends Plugin {
@@ -81,6 +106,18 @@ export default class DoneMoverPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => this.seedSnapshot());
 		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.seedSnapshot()));
 		this.registerEvent(this.app.workspace.on("file-open", () => this.seedSnapshot()));
+
+		// DidaSync integration: copy completed tasks into the Done section.
+		this.registerEvent(
+			(this.app.workspace as any).on(DIDASYNC_TASK_COMPLETED_EVENT, (payload: unknown) => {
+				void this.handleCompletedBroadcast(payload);
+			})
+		);
+		this.registerEvent(
+			(this.app.workspace as any).on(DIDASYNC_TASK_UNCOMPLETED_EVENT, (payload: unknown) => {
+				void this.handleUncompletedBroadcast(payload);
+			})
+		);
 	}
 
 	onunload() {
@@ -97,6 +134,14 @@ export default class DoneMoverPlugin extends Plugin {
 			this.settings.pathMode = "blacklist";
 		}
 		delete (this.settings as unknown as Record<string, unknown>).excludedPaths;
+		this.settings.dayStartHour = normalizeDayStartHour(this.settings.dayStartHour);
+		if (
+			!this.settings.didaIndex ||
+			typeof this.settings.didaIndex !== "object" ||
+			Array.isArray(this.settings.didaIndex)
+		) {
+			this.settings.didaIndex = {};
+		}
 	}
 
 	async saveSettings() {
@@ -226,5 +271,165 @@ export default class DoneMoverPlugin extends Plugin {
 		const line = Math.min(cursor.line, editor.lastLine());
 		const ch = Math.min(cursor.ch, editor.getLine(line).length);
 		editor.setCursor({ line, ch });
+	}
+
+	// ── DidaSync integration ──────────────────────────────────────────────────
+
+	/** Handles a "task completed" broadcast from DidaSync. */
+	private async handleCompletedBroadcast(payload: unknown): Promise<void> {
+		if (!this.settings.didaIntegration) return;
+		const event = validateCompletedEvent(payload);
+		if (!event) return;
+		try {
+			await this.writeCompletedEntry(event);
+		} catch (error) {
+			console.warn("[todo-done-mover] failed to write a completed task", error);
+		}
+	}
+
+	/** Handles a "task un-completed" broadcast from DidaSync (removes the entry). */
+	private async handleUncompletedBroadcast(payload: unknown): Promise<void> {
+		if (!this.settings.didaIntegration) return;
+		const event = validateUncompletedEvent(payload);
+		if (!event) return;
+		const path = this.settings.didaIndex[event.didaId];
+		if (!path) return;
+		try {
+			const file = this.app.vault.getAbstractFileByPath(path);
+			if (file instanceof TFile) {
+				const marker = markerFor(event.didaId);
+				const removed = await this.applyFileChange(file, (text) => {
+					const result = removeCompletedEntry(text, marker);
+					return result.removed
+						? { text: result.text, edits: result.edits, changed: true as const }
+						: { text, changed: false as const };
+				});
+				if (removed) new Notice(this.strings.noticeRemoved(this.settings.doneHeading));
+			}
+		} catch (error) {
+			console.warn("[todo-done-mover] failed to remove a task", error);
+		} finally {
+			delete this.settings.didaIndex[event.didaId];
+			await this.saveSettings();
+		}
+	}
+
+	/** Resolves the target note and inserts a completed task entry. */
+	private async writeCompletedEntry(event: DidaTaskCompletedEvent): Promise<void> {
+		const dayStart = normalizeDayStartHour(this.settings.dayStartHour);
+		const logicalToday = toLogicalDate(new Date(), dayStart);
+		const completedDate = event.completedTime
+			? toLogicalDate(new Date(event.completedTime), dayStart)
+			: logicalToday;
+
+		// A locally completed task is written to the note you are looking at.
+		let target: TFile | null = event.origin === "local" ? getActiveMarkdownFile(this.app) : null;
+
+		if (!target) {
+			if (!event.completionTimeKnown) {
+				// Remote completion without a timestamp: ask before writing.
+				const preview = previewDailyNotePath(this.app, logicalToday) ?? logicalToday;
+				const confirmed = await confirmInsert(this.app, this.strings, event.task.title, preview);
+				if (!confirmed) return;
+				target = await getOrCreateDailyNote(this.app, logicalToday);
+			} else {
+				target = await getOrCreateDailyNote(this.app, completedDate);
+			}
+		}
+		if (!target) {
+			new Notice(this.strings.noticeTargetMissing);
+			return;
+		}
+
+		const marker = markerFor(event.didaId);
+		const options = {
+			doneHeading: this.settings.doneHeading,
+			listStyle: this.settings.listStyle,
+			appendDate: this.settings.appendCompletionDate,
+			today: completedDate,
+			marker,
+		};
+
+		const inserted = await this.applyFileChange(target, (text) => {
+			if (containsMarker(text, marker)) return { text, changed: false as const };
+			const result = insertCompletedEntry(text, event.task, options);
+			return result.inserted
+				? { text: result.text, edits: result.edits, changed: true as const }
+				: { text, changed: false as const };
+		});
+		if (!inserted) return;
+
+		this.settings.didaIndex[event.didaId] = target.path;
+		await this.saveSettings();
+		new Notice(this.strings.noticeInserted(this.settings.doneHeading));
+	}
+
+	/**
+	 * Applies a text transform to a note. An open editor is patched with minimal
+	 * edits (so the view stays put); otherwise the file is changed through the
+	 * vault, which does not touch any editor.
+	 */
+	private async applyFileChange(
+		file: TFile,
+		transform: (text: string) => { text: string; edits?: TextEdit[]; changed: boolean }
+	): Promise<boolean> {
+		const view = findMarkdownView(this.app, file);
+		const canUseEditor = view && view.editor && (typeof view.getMode !== "function" || view.getMode() !== "preview");
+		if (canUseEditor && view) {
+			const outcome = transform(view.editor.getValue());
+			if (!outcome.changed) return false;
+			this.moving = true;
+			try {
+				if (outcome.edits && outcome.edits.length > 0) {
+					const editor = view.editor;
+					const edits = outcome.edits;
+					// Keep the viewport put: remember where the user was and
+					// restore it after the transaction (which can otherwise
+					// scroll to the edited line).
+					const scroll = editor.getScrollInfo();
+					const selections = editor.listSelections().map((selection) => ({
+						from: editor.posToOffset(selection.anchor),
+						to: editor.posToOffset(selection.head),
+					}));
+					editor.transaction({
+						changes: edits.map((edit) => ({
+							from: editor.offsetToPos(edit.start),
+							to: editor.offsetToPos(edit.end),
+							text: edit.text,
+						})),
+					});
+					const ranges = selections.map((selection) => ({
+						anchor: editor.offsetToPos(mapOffset(selection.from, edits)),
+						head: editor.offsetToPos(mapOffset(selection.to, edits)),
+					}));
+					if (ranges.length > 0) editor.setSelections(ranges);
+					editor.scrollTo(scroll.left, scroll.top);
+				} else {
+					view.editor.setValue(outcome.text);
+				}
+			} finally {
+				this.moving = false;
+			}
+			this.remember(file.path, view.editor.getValue());
+			return true;
+		}
+
+		let changed = false;
+		if (typeof this.app.vault.process === "function") {
+			await this.app.vault.process(file, (text) => {
+				const outcome = transform(text);
+				if (!outcome.changed) return text;
+				changed = true;
+				return outcome.text;
+			});
+			return changed;
+		}
+		const text = await this.app.vault.read(file);
+		const outcome = transform(text);
+		if (outcome.changed) {
+			await this.app.vault.modify(file, outcome.text);
+			changed = true;
+		}
+		return changed;
 	}
 }
