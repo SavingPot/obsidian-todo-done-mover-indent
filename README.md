@@ -30,22 +30,23 @@
 
 ## 自动模式是怎么工作的
 
-Auto mode 不是「监听你点了复选框」，而是「编辑停手后扫一遍整篇笔记」。
+Auto mode **只在你勾选复选框的那一下触发，而且立即移动**，不做定时扫描。
 
-1. 插件监听编辑器的内容变化（`editor-change`），每次改动都会重置一个 **400 ms** 的计时器。
-2. 停手 400 ms 后，插件取当前 Markdown 编辑视图，检查文件路径是否被黑/白名单拦下。
-3. 没被拦，就把整篇笔记解析一遍，找出**可以移动的任务块**：
-   - 必须是 `- [ ]` 形式的顶层任务（`* [ ]`、`+ [ ]` 不识别）
-   - 根复选框已勾选，**并且**它下面所有子任务也都勾选
-   - 已经在 Done 区里的任务不会重复移动
-4. 有可移动的任务就一次性全移走，并弹一条提示；没有就什么都不做。
+1. 插件记住每个笔记上一次的内容（快照）。
+2. 每次编辑（`editor-change`）后，对比编辑前后：只有当某一行从 `- [ ]` 变成 `- [x]`、缩进和文字都没变时，才认定这是一次「勾选」。其他插件追加的 `✅ 日期` 之类后缀不影响判断。
+3. 一旦检测到勾选，就在下一个 tick 立刻移动——不是 400 ms 延迟，基本感觉不到等待。
+4. 其他编辑一律不触发：打字、删行、粘贴、改文字、取消勾选，都不会移动。
 
-几个由此产生的实际效果：
+移动条件本身没变：
 
-- 触发条件是「停手」，不是「勾选」。改错别字、粘贴内容都可能触发扫描。
-- 勾选后如果马上继续打字，计时器会不断重置，直到你停手 400 ms 才会移动。
-- 一次会移走**整篇笔记里所有**符合条件任务，包括每日习惯；Done 区以外的位置都算。
-- 根任务勾了、但还有子任务没勾，就不会移动，等子任务补齐后才走。
+- 必须是 `- [ ]` 形式的顶层任务（`* [ ]`、`+ [ ]` 不识别）
+- 根复选框已勾选，**并且**它下面所有子任务也都勾选
+- 已经在 Done 区里的任务不会重复移动
+
+几个实际效果：
+
+- 勾选后如果还有子任务没勾，不会移动；等最后一个子任务勾上时立刻移动。
+- 移动时会把整篇笔记里**所有**符合条件的任务一起移走（包括每日习惯、其他 section 里的）。
 - 阅读视图（Reading view）没有编辑器，不会触发；请在实时预览或源码模式里勾选。
 - 关掉 Auto mode 后不再自动移动，但命令面板和右键菜单里的手动命令始终可用，且不受黑/白名单限制。
 
@@ -113,7 +114,7 @@ SavingPot/obsidian-todo-done-mover-indent
 
 | 设置 | 说明 | 默认 |
 |---|---|---|
-| 自动模式 | 编辑停手后自动移动已完成任务 | 关 |
+| 自动模式 | 勾选完成后立即移动已完成任务 | 关 |
 | Done 区标题 | 目标标题文本，不含 `##` | `DoneList` |
 | 附加完成日期 | 任务末尾追加 `✅ YYYY-MM-DD` | 关 |
 | 任务格式 | `Auto` / `Numbered` / `Dash` / `Star` / `Plus` / `Keep checkbox` | `Auto` |
@@ -149,7 +150,7 @@ SavingPot/obsidian-todo-done-mover-indent
 - [ ] 写高数作业
 ```
 
-3. 勾选它，停手约 0.4 秒后，它会移动到 `DoneList` 的最后一条列表项后面，缩进和格式与最后一条同级。
+3. 勾选它，几乎立刻就会移动到 `DoneList` 的最后一条列表项后面，缩进和格式与最后一条同级。
 
 ## 注意
 
@@ -175,4 +176,4 @@ MIT。原项目版权归 [DonnervS](https://github.com/DonnervS)；fork 修改�
 
 ## English
 
-A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidian-todo-done-mover). Completed tasks are inserted after the latest list item in `DoneList`, inherit its indentation, and adopt its list format (numbered lists continue counting; `-` / `*` / `+` are kept). Auto mode scans the whole note 400 ms after you stop typing and moves every fully completed `- [ ]` task. Path filtering supports blacklist and whitelist modes. UI is available in Chinese, English and German.
+A fork of [DonnervS/obsidian-todo-done-mover](https://github.com/DonnervS/obsidian-todo-done-mover). Completed tasks are inserted after the latest list item in `DoneList`, inherit its indentation, and adopt its list format (numbered lists continue counting; `-` / `*` / `+` are kept). Auto mode fires only when you check a checkbox and moves the task immediately. Path filtering supports blacklist and whitelist modes. UI is available in Chinese, English and German.

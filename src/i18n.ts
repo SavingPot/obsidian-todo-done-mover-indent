@@ -41,7 +41,7 @@ const en: Strings = {
 	noticeNoSelection: "No tasks found in the selection.",
 	settingAutoModeName: "Auto mode",
 	settingAutoModeDesc:
-		"Move fully completed tasks automatically as soon as they are checked " +
+		"Move fully completed tasks the moment their checkbox is checked " +
 		"(only when all of their sub-tasks are checked too).",
 	settingHeadingName: "Done heading",
 	settingHeadingDesc:
@@ -79,7 +79,7 @@ const zh: Strings = {
 	noticeNoCompleted: "没有找到全部完成的任务。",
 	noticeNoSelection: "选中内容里没有任务。",
 	settingAutoModeName: "自动模式",
-	settingAutoModeDesc: "任务及其全部子任务都勾选后，自动移动到 Done 区。",
+	settingAutoModeDesc: "勾选完成后立即移动任务（子任务全部勾选才算完成）。",
 	settingHeadingName: "Done 区标题",
 	settingHeadingDesc: "已完成任务要移动到的目标标题名称（不含 #）。",
 	settingDateName: "附加完成日期",
@@ -114,8 +114,8 @@ const de: Strings = {
 	noticeNoSelection: "Keine Aufgaben in der Auswahl gefunden.",
 	settingAutoModeName: "Auto-Modus",
 	settingAutoModeDesc:
-		"Vollständig erledigte Aufgaben automatisch verschieben, sobald sie " +
-		"abgehakt werden (nur wenn auch alle Unteraufgaben abgehakt sind).",
+		"Vollständig erledigte Aufgaben sofort beim Abhaken verschieben " +
+		"(nur wenn auch alle Unteraufgaben abgehakt sind).",
 	settingHeadingName: "Done-Überschrift",
 	settingHeadingDesc:
 		"Name der Ziel-Überschrift, unter die erledigte Aufgaben verschoben werden.",

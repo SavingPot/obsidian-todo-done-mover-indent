@@ -157,3 +157,53 @@ export function doneInsertIndex(lines: string[], section: DoneSection): number {
 	}
 	return lastListItem !== -1 ? lastListItem : idx;
 }
+
+/** Matches an unchecked task line and captures indent + text. */
+const UNCHECKED_TASK_RE = /^(\s*)- \[ \] ?(.*)$/;
+/** Matches a checked task line and captures indent + text. */
+const CHECKED_TASK_RE = /^(\s*)- \[[xX]\] ?(.*)$/;
+
+function taskKey(line: string, re: RegExp): string | null {
+	const m = line.match(re);
+	if (!m) return null;
+	return m[1].length + ":" + m[2].trim();
+}
+
+/**
+ * Returns true when the edit turned at least one `- [ ]` line into `- [x]`
+ * without changing its indentation or text.
+ */
+export function hasNewlyCheckedTask(previous: string, current: string): boolean {
+	if (previous === current) return false;
+	const prevLines = previous.split(/\r?\n/);
+	const currLines = current.split(/\r?\n/);
+
+	if (prevLines.length === currLines.length) {
+		let found = false;
+		for (let i = 0; i < currLines.length; i++) {
+			if (prevLines[i] === currLines[i]) continue;
+			const before = prevLines[i].match(UNCHECKED_TASK_RE);
+			const after = currLines[i].match(CHECKED_TASK_RE);
+			if (!before || !after) return false;
+			if (before[1].length !== after[1].length) return false;
+			const beforeText = before[2].trim();
+			const afterText = after[2].trim();
+			// Allow other plugins to append a suffix (e.g. "✅ 2026-12-11").
+			if (afterText !== beforeText && !afterText.startsWith(beforeText)) return false;
+			found = true;
+		}
+		return found;
+	}
+
+	// Line count changed (paste/delete): fall back to a set comparison.
+	const unchecked = new Set<string>();
+	for (const line of prevLines) {
+		const key = taskKey(line, UNCHECKED_TASK_RE);
+		if (key !== null) unchecked.add(key);
+	}
+	for (const line of currLines) {
+		const key = taskKey(line, CHECKED_TASK_RE);
+		if (key !== null && unchecked.has(key)) return true;
+	}
+	return false;
+}

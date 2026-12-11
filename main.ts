@@ -1,12 +1,13 @@
-import { Editor, MarkdownView, Notice, Plugin, moment } from "obsidian";
+import { Editor, MarkdownFileInfo, MarkdownView, Notice, Plugin, moment } from "obsidian";
 import { DEFAULT_SETTINGS, DoneMoverSettings, MoveOptions, MoveResult } from "./src/types";
 import { DoneMoverSettingTab } from "./src/settings";
 import { moveCompletedTasks, moveSelectedTasks } from "./src/mover";
+import { hasNewlyCheckedTask } from "./src/taskParser";
 import { isPathAllowed } from "./src/exclusions";
 import { Lang, Strings, getStrings } from "./src/i18n";
 
-/** Delay before the auto mode reacts, so it does not interrupt typing. */
-const AUTO_MOVE_DEBOUNCE_MS = 400;
+/** How many note snapshots are kept for change detection. */
+const SNAPSHOT_LIMIT = 20;
 
 /**
  * Detects the UI language from Obsidian's locale (via the bundled moment
@@ -29,7 +30,12 @@ export default class DoneMoverPlugin extends Plugin {
 	settings!: DoneMoverSettings;
 	/** Localized UI strings, resolved once at load time. */
 	strings: Strings = getStrings(detectLang());
+	/** Last seen content per file, used to detect checkbox checks. */
+	private snapshots = new Map<string, string>();
+	/** Pending immediate move (deferred by one tick). */
 	private autoTimer: number | null = null;
+	/** Guards against reacting to our own edits. */
+	private moving = false;
 
 	async onload() {
 		await this.loadSettings();
@@ -67,10 +73,14 @@ export default class DoneMoverPlugin extends Plugin {
 		);
 
 		this.registerEvent(
-			this.app.workspace.on("editor-change", () => {
-				if (this.settings.autoMode) this.scheduleAutoMove();
+			this.app.workspace.on("editor-change", (editor, info) => {
+				this.handleEditorChange(editor, info);
 			})
 		);
+
+		this.app.workspace.onLayoutReady(() => this.seedSnapshot());
+		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.seedSnapshot()));
+		this.registerEvent(this.app.workspace.on("file-open", () => this.seedSnapshot()));
 	}
 
 	onunload() {
@@ -127,20 +137,71 @@ export default class DoneMoverPlugin extends Plugin {
 		);
 	}
 
-	private scheduleAutoMove() {
+	/** Remembers the latest content of a file, keeping the map small. */
+	private remember(path: string, content: string) {
+		if (!path) return;
+		if (this.snapshots.has(path)) this.snapshots.delete(path);
+		this.snapshots.set(path, content);
+		while (this.snapshots.size > SNAPSHOT_LIMIT) {
+			const oldest = this.snapshots.keys().next().value;
+			if (oldest === undefined) break;
+			this.snapshots.delete(oldest);
+		}
+	}
+
+	/** Records the current content of the active editor as a baseline. */
+	private seedSnapshot() {
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		const path = view?.file?.path;
+		if (view && path) this.remember(path, view.editor.getValue());
+	}
+
+	/**
+	 * Auto mode reacts only when an edit turns `- [ ]` into `- [x]`.
+	 * Everything else (typing, pasting, moving lines) is ignored.
+	 */
+	private handleEditorChange(editor: Editor, info: MarkdownView | MarkdownFileInfo) {
+		const path = info.file?.path ?? "";
+		const current = editor.getValue();
+
+		// Our own move rewrites the document; do not treat it as a check.
+		if (this.moving) {
+			this.remember(path, current);
+			return;
+		}
+
+		const previous = this.snapshots.get(path);
+		this.remember(path, current);
+
+		if (previous === undefined || previous === current) return;
+		if (!this.settings.autoMode) return;
+		if (!isPathAllowed(path, this.settings.paths, this.settings.pathMode)) return;
+		if (!hasNewlyCheckedTask(previous, current)) return;
+
+		this.runAutoMoveSoon(editor, path);
+	}
+
+	/** Runs the move on the next tick, after the editor update has settled. */
+	private runAutoMoveSoon(editor: Editor, path: string) {
 		if (this.autoTimer !== null) window.clearTimeout(this.autoTimer);
 		this.autoTimer = window.setTimeout(() => {
 			this.autoTimer = null;
-			const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-			if (!view) return;
-			if (!isPathAllowed(view.file?.path ?? "", this.settings.paths, this.settings.pathMode)) return;
-			const editor = view.editor;
-			const result = moveCompletedTasks(editor.getValue(), this.moveOptions());
-			if (result.movedCount > 0) {
-				this.applyResult(editor, result);
-				new Notice(this.strings.noticeAutoMoved(result.movedCount));
-			}
-		}, AUTO_MOVE_DEBOUNCE_MS);
+			this.runAutoMove(editor, path);
+		}, 0);
+	}
+
+	private runAutoMove(editor: Editor, path: string) {
+		const text = editor.getValue();
+		const result = moveCompletedTasks(text, this.moveOptions());
+		if (result.movedCount === 0) return;
+		this.moving = true;
+		try {
+			this.applyResult(editor, result);
+			this.remember(path, editor.getValue());
+		} finally {
+			this.moving = false;
+		}
+		new Notice(this.strings.noticeAutoMoved(result.movedCount));
 	}
 
 	/** Writes the new text back and keeps the cursor at a sensible position. */

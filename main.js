@@ -184,6 +184,43 @@ function doneInsertIndex(lines, section) {
   }
   return lastListItem !== -1 ? lastListItem : idx;
 }
+var UNCHECKED_TASK_RE = /^(\s*)- \[ \] ?(.*)$/;
+var CHECKED_TASK_RE = /^(\s*)- \[[xX]\] ?(.*)$/;
+function taskKey(line, re) {
+  const m = line.match(re);
+  if (!m) return null;
+  return m[1].length + ":" + m[2].trim();
+}
+function hasNewlyCheckedTask(previous, current) {
+  if (previous === current) return false;
+  const prevLines = previous.split(/\r?\n/);
+  const currLines = current.split(/\r?\n/);
+  if (prevLines.length === currLines.length) {
+    let found = false;
+    for (let i = 0; i < currLines.length; i++) {
+      if (prevLines[i] === currLines[i]) continue;
+      const before = prevLines[i].match(UNCHECKED_TASK_RE);
+      const after = currLines[i].match(CHECKED_TASK_RE);
+      if (!before || !after) return false;
+      if (before[1].length !== after[1].length) return false;
+      const beforeText = before[2].trim();
+      const afterText = after[2].trim();
+      if (afterText !== beforeText && !afterText.startsWith(beforeText)) return false;
+      found = true;
+    }
+    return found;
+  }
+  const unchecked = /* @__PURE__ */ new Set();
+  for (const line of prevLines) {
+    const key = taskKey(line, UNCHECKED_TASK_RE);
+    if (key !== null) unchecked.add(key);
+  }
+  for (const line of currLines) {
+    const key = taskKey(line, CHECKED_TASK_RE);
+    if (key !== null && unchecked.has(key)) return true;
+  }
+  return false;
+}
 
 // src/mover.ts
 var DATE_RE = /✅\s*\d{4}-\d{2}-\d{2}/;
@@ -364,7 +401,7 @@ var en = {
   noticeNoCompleted: "No fully completed tasks found.",
   noticeNoSelection: "No tasks found in the selection.",
   settingAutoModeName: "Auto mode",
-  settingAutoModeDesc: "Move fully completed tasks automatically as soon as they are checked (only when all of their sub-tasks are checked too).",
+  settingAutoModeDesc: "Move fully completed tasks the moment their checkbox is checked (only when all of their sub-tasks are checked too).",
   settingHeadingName: "Done heading",
   settingHeadingDesc: "Name of the target heading that completed tasks are moved under.",
   settingDateName: "Append completion date",
@@ -392,7 +429,7 @@ var zh = {
   noticeNoCompleted: "没有找到全部完成的任务。",
   noticeNoSelection: "选中内容里没有任务。",
   settingAutoModeName: "自动模式",
-  settingAutoModeDesc: "任务及其全部子任务都勾选后，自动移动到 Done 区。",
+  settingAutoModeDesc: "勾选完成后立即移动任务（子任务全部勾选才算完成）。",
   settingHeadingName: "Done 区标题",
   settingHeadingDesc: "已完成任务要移动到的目标标题名称（不含 #）。",
   settingDateName: "附加完成日期",
@@ -420,7 +457,7 @@ var de = {
   noticeNoCompleted: "Keine vollständig erledigten Aufgaben gefunden.",
   noticeNoSelection: "Keine Aufgaben in der Auswahl gefunden.",
   settingAutoModeName: "Auto-Modus",
-  settingAutoModeDesc: "Vollständig erledigte Aufgaben automatisch verschieben, sobald sie abgehakt werden (nur wenn auch alle Unteraufgaben abgehakt sind).",
+  settingAutoModeDesc: "Vollständig erledigte Aufgaben sofort beim Abhaken verschieben (nur wenn auch alle Unteraufgaben abgehakt sind).",
   settingHeadingName: "Done-Überschrift",
   settingHeadingDesc: "Name der Ziel-Überschrift, unter die erledigte Aufgaben verschoben werden.",
   settingDateName: "Erledigt-Datum anhängen",
@@ -446,7 +483,7 @@ function getStrings(lang) {
 }
 
 // main.ts
-var AUTO_MOVE_DEBOUNCE_MS = 400;
+var SNAPSHOT_LIMIT = 20;
 function detectLang() {
   const locale = (import_obsidian2.moment.locale() || "en").toLowerCase();
   if (locale.startsWith("zh")) return "zh";
@@ -462,7 +499,12 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
     super(...arguments);
     /** Localized UI strings, resolved once at load time. */
     this.strings = getStrings(detectLang());
+    /** Last seen content per file, used to detect checkbox checks. */
+    this.snapshots = /* @__PURE__ */ new Map();
+    /** Pending immediate move (deferred by one tick). */
     this.autoTimer = null;
+    /** Guards against reacting to our own edits. */
+    this.moving = false;
   }
   async onload() {
     await this.loadSettings();
@@ -490,10 +532,13 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
       })
     );
     this.registerEvent(
-      this.app.workspace.on("editor-change", () => {
-        if (this.settings.autoMode) this.scheduleAutoMove();
+      this.app.workspace.on("editor-change", (editor, info) => {
+        this.handleEditorChange(editor, info);
       })
     );
+    this.app.workspace.onLayoutReady(() => this.seedSnapshot());
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.seedSnapshot()));
+    this.registerEvent(this.app.workspace.on("file-open", () => this.seedSnapshot()));
   }
   onunload() {
     if (this.autoTimer !== null) window.clearTimeout(this.autoTimer);
@@ -539,21 +584,64 @@ var DoneMoverPlugin = class extends import_obsidian2.Plugin {
       result.movedCount > 0 ? this.strings.noticeMoved(result.movedCount, this.settings.doneHeading) : this.strings.noticeNoSelection
     );
   }
-  scheduleAutoMove() {
+  /** Remembers the latest content of a file, keeping the map small. */
+  remember(path, content) {
+    if (!path) return;
+    if (this.snapshots.has(path)) this.snapshots.delete(path);
+    this.snapshots.set(path, content);
+    while (this.snapshots.size > SNAPSHOT_LIMIT) {
+      const oldest = this.snapshots.keys().next().value;
+      if (oldest === void 0) break;
+      this.snapshots.delete(oldest);
+    }
+  }
+  /** Records the current content of the active editor as a baseline. */
+  seedSnapshot() {
+    var _a;
+    const view = this.app.workspace.getActiveViewOfType(import_obsidian2.MarkdownView);
+    const path = (_a = view == null ? void 0 : view.file) == null ? void 0 : _a.path;
+    if (view && path) this.remember(path, view.editor.getValue());
+  }
+  /**
+   * Auto mode reacts only when an edit turns `- [ ]` into `- [x]`.
+   * Everything else (typing, pasting, moving lines) is ignored.
+   */
+  handleEditorChange(editor, info) {
+    var _a, _b;
+    const path = (_b = (_a = info.file) == null ? void 0 : _a.path) != null ? _b : "";
+    const current = editor.getValue();
+    if (this.moving) {
+      this.remember(path, current);
+      return;
+    }
+    const previous = this.snapshots.get(path);
+    this.remember(path, current);
+    if (previous === void 0 || previous === current) return;
+    if (!this.settings.autoMode) return;
+    if (!isPathAllowed(path, this.settings.paths, this.settings.pathMode)) return;
+    if (!hasNewlyCheckedTask(previous, current)) return;
+    this.runAutoMoveSoon(editor, path);
+  }
+  /** Runs the move on the next tick, after the editor update has settled. */
+  runAutoMoveSoon(editor, path) {
     if (this.autoTimer !== null) window.clearTimeout(this.autoTimer);
     this.autoTimer = window.setTimeout(() => {
-      var _a, _b;
       this.autoTimer = null;
-      const view = this.app.workspace.getActiveViewOfType(import_obsidian2.MarkdownView);
-      if (!view) return;
-      if (!isPathAllowed((_b = (_a = view.file) == null ? void 0 : _a.path) != null ? _b : "", this.settings.paths, this.settings.pathMode)) return;
-      const editor = view.editor;
-      const result = moveCompletedTasks(editor.getValue(), this.moveOptions());
-      if (result.movedCount > 0) {
-        this.applyResult(editor, result);
-        new import_obsidian2.Notice(this.strings.noticeAutoMoved(result.movedCount));
-      }
-    }, AUTO_MOVE_DEBOUNCE_MS);
+      this.runAutoMove(editor, path);
+    }, 0);
+  }
+  runAutoMove(editor, path) {
+    const text = editor.getValue();
+    const result = moveCompletedTasks(text, this.moveOptions());
+    if (result.movedCount === 0) return;
+    this.moving = true;
+    try {
+      this.applyResult(editor, result);
+      this.remember(path, editor.getValue());
+    } finally {
+      this.moving = false;
+    }
+    new import_obsidian2.Notice(this.strings.noticeAutoMoved(result.movedCount));
   }
   /** Writes the new text back and keeps the cursor at a sensible position. */
   applyResult(editor, result) {
